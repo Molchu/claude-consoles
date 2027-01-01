@@ -14,10 +14,11 @@ Organiza tus sesiones de [Claude Code](https://code.claude.com/docs) por **grupo
 - **Contexto en un archivo:** Claude lee el `.md` al empezar y un hook le pide actualizarlo al terminar cada turno (se puede desactivar por consola).
 - **Renovar sesión:** cuando el contexto se llena, Claude escribe el traspaso en el `.md` y se abre una sesión limpia que retoma desde ahí. Puede ser automático.
 - **Uso de contexto y modelo** a la vista, con avisos al 70 % y al 85 % (ajustable).
-- **Avisos** cuando una consola termina y te espera.
+- **Avisos** cuando una consola termina, te pide permiso o te hace una pregunta.
+- **Nada se pierde al compactar:** antes de que Claude Code compacte la conversación, se le pide conservar lo que falte en el `.md`, y justo después, pasarlo al archivo.
 - **Reglas generales** que se aplican a todas las consolas.
 
-La interfaz está en español.
+La interfaz está en español e inglés: toma el idioma de tu navegador y se cambia en Ajustes.
 
 ## Requisitos
 
@@ -35,7 +36,7 @@ npm install
 npm start
 ```
 
-Abre http://127.0.0.1:4600, crea un grupo, crea una consola y pulsa **Iniciar**.
+Abre http://127.0.0.1:4600, crea un grupo, crea una consola y pulsa **Iniciar**. La primera vez en cada carpeta, Claude pregunta si confías en ella: baja con la flecha a **Yes, I trust this folder** y pulsa Enter.
 
 ### App para Mac (opcional)
 
@@ -58,6 +59,7 @@ Después apaga y vuelve a abrir la plataforma.
 ## Permisos y seguridad
 
 - **Por defecto Claude te pide permiso**, como siempre. En Ajustes puedes activar **Trabajar sin pedir permisos**, que usa `--dangerously-skip-permissions`: Claude ejecutará comandos y editará archivos sin preguntar. Actívalo solo si confías en el contenido de esas carpetas.
+- La única excepción es el `.md` de contexto de cada consola: Claude puede leerlo y actualizarlo sin preguntar.
 - El servidor solo escucha en `127.0.0.1` y rechaza peticiones de otros sitios web. No lo expongas a internet ni a tu red: quien entre puede ejecutar comandos en tu equipo.
 - No hay telemetría. Tus datos quedan en `data/` y en las carpetas de tus grupos.
 - No guardes contraseñas ni claves en los `.md` de contexto.
@@ -83,7 +85,7 @@ Casi todo está en Ajustes. También puedes usar variables de entorno:
 | `CLAUDE_BIN` | Ruta de `claude`, si no se encuentra sola | se detecta |
 | `CONSOLAS_DATA` | Carpeta de datos | `data/` |
 
-Los grupos se crean en `~/Documents/empresas/<grupo>`; puedes cambiar esa raíz en Ajustes.
+Los grupos se crean en `~/Documents/empresas/<grupo>` (`~/Documents/projects` si empiezas en inglés); puedes cambiar esa raíz en Ajustes.
 
 ## Cómo está hecho
 
@@ -91,7 +93,7 @@ Los grupos se crean en `~/Documents/empresas/<grupo>`; puedes cambiar esa raíz 
 |---|---|
 | `server.mjs` | Servidor HTTP y WebSocket; abre las terminales con `node-pty` |
 | `hook.mjs` | Hooks de Claude Code; solo actúan en sesiones abiertas desde aquí |
-| `public/` | Interfaz, sin frameworks ni compilación |
+| `public/` | Interfaz, sin frameworks ni compilación. Las traducciones están en `i18n.js` |
 | `mac/` | App nativa de macOS |
 
 Las ideas, errores y mejoras son bienvenidos en [Issues](https://github.com/Molchu/consolas-de-claude/issues).

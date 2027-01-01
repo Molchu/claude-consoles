@@ -12,6 +12,10 @@ let appHome = (Bundle.main.object(forInfoDictionaryKey: "ConsolasHome") as? Stri
 let port = ProcessInfo.processInfo.environment["CONSOLAS_PORT"] ?? "4600"
 let baseURL = URL(string: "http://127.0.0.1:\(port)/")!
 
+// Textos de la app según el idioma del sistema.
+let spanish = (Locale.preferredLanguages.first ?? "es").hasPrefix("es")
+func L(_ es: String, _ en: String) -> String { spanish ? es : en }
+
 func serverUp() -> Bool {
   var ok = false
   let sem = DispatchSemaphore(value: 0)
@@ -67,7 +71,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
     window.makeKeyAndOrderFront(nil)
     NSApp.activate(ignoringOtherApps: true)
 
-    web.loadHTMLString("<body style='background:#121419;color:#8b90a0;font:15px -apple-system;display:grid;place-items:center;height:96vh'>Arrancando…</body>", baseURL: nil)
+    web.loadHTMLString("<body style='background:#121419;color:#8b90a0;font:15px -apple-system;display:grid;place-items:center;height:96vh'>\(L("Arrancando…", "Starting…"))</body>", baseURL: nil)
     DispatchQueue.global().async {
       if !serverUp() {
         startServer()
@@ -77,8 +81,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
           DispatchQueue.main.async {
             let a = NSAlert()
             a.alertStyle = .critical
-            a.messageText = "Consolas de Claude no pudo arrancar"
-            a.informativeText = "Revisa el registro en \(appHome)/data/server.log"
+            a.messageText = L("Consolas de Claude no pudo arrancar", "Consolas de Claude could not start")
+            a.informativeText = L("Revisa el registro en", "Check the log at") + " \(appHome)/data/server.log"
             a.runModal()
             NSApp.terminate(nil)
           }
@@ -137,7 +141,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
   // confirm() / alert() de la interfaz.
   func webView(_ w: WKWebView, runJavaScriptConfirmPanelWithMessage msg: String, initiatedByFrame f: WKFrameInfo, completionHandler: @escaping (Bool) -> Void) {
     let a = NSAlert(); a.messageText = msg
-    a.addButton(withTitle: "Aceptar"); a.addButton(withTitle: "Cancelar")
+    a.addButton(withTitle: L("Aceptar", "OK")); a.addButton(withTitle: L("Cancelar", "Cancel"))
     a.beginSheetModal(for: window) { completionHandler($0 == .alertFirstButtonReturn) }
   }
   func webView(_ w: WKWebView, runJavaScriptAlertPanelWithMessage msg: String, initiatedByFrame f: WKFrameInfo, completionHandler: @escaping () -> Void) {
@@ -148,7 +152,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
     let a = NSAlert(); a.messageText = p
     let tf = NSTextField(frame: NSRect(x: 0, y: 0, width: 320, height: 24)); tf.stringValue = d ?? ""
     a.accessoryView = tf
-    a.addButton(withTitle: "Aceptar"); a.addButton(withTitle: "Cancelar")
+    a.addButton(withTitle: L("Aceptar", "OK")); a.addButton(withTitle: L("Cancelar", "Cancel"))
     a.beginSheetModal(for: window) { completionHandler($0 == .alertFirstButtonReturn ? tf.stringValue : nil) }
   }
 
@@ -176,26 +180,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
       let i = NSMenuItem(title: t, action: sel, keyEquivalent: k); i.keyEquivalentModifierMask = mods; menu.addItem(i)
     }
     let app = NSMenu()
-    item(app, "Ocultar Consolas de Claude", #selector(NSApplication.hide(_:)), "h")
+    item(app, L("Ocultar Consolas de Claude", "Hide Consolas de Claude"), #selector(NSApplication.hide(_:)), "h")
     app.addItem(.separator())
-    item(app, "Salir (las consolas siguen corriendo)", #selector(NSApplication.terminate(_:)), "q")
-    let edit = NSMenu(title: "Edición")
-    item(edit, "Deshacer", Selector(("undo:")), "z")
-    item(edit, "Rehacer", Selector(("redo:")), "z", [.command, .shift])
+    item(app, L("Salir (las consolas siguen corriendo)", "Quit (consoles keep running)"), #selector(NSApplication.terminate(_:)), "q")
+    let edit = NSMenu(title: L("Edición", "Edit"))
+    item(edit, L("Deshacer", "Undo"), Selector(("undo:")), "z")
+    item(edit, L("Rehacer", "Redo"), Selector(("redo:")), "z", [.command, .shift])
     edit.addItem(.separator())
-    item(edit, "Cortar", #selector(NSText.cut(_:)), "x")
-    item(edit, "Copiar", #selector(NSText.copy(_:)), "c")
-    item(edit, "Pegar", #selector(NSText.paste(_:)), "v")
-    item(edit, "Seleccionar todo", #selector(NSText.selectAll(_:)), "a")
-    let view = NSMenu(title: "Ver")
-    item(view, "Recargar", #selector(reload(_:)), "r")
-    item(view, "Ampliar", #selector(zoomIn(_:)), "+")
-    item(view, "Reducir", #selector(zoomOut(_:)), "-")
-    item(view, "Tamaño real", #selector(zoomReset(_:)), "0")
-    let win = NSMenu(title: "Ventana")
-    item(win, "Minimizar", #selector(NSWindow.performMiniaturize(_:)), "m")
-    item(win, "Cerrar", #selector(NSWindow.performClose(_:)), "w")
-    for (t, m) in [("Consolas de Claude", app), ("Edición", edit), ("Ver", view), ("Ventana", win)] {
+    item(edit, L("Cortar", "Cut"), #selector(NSText.cut(_:)), "x")
+    item(edit, L("Copiar", "Copy"), #selector(NSText.copy(_:)), "c")
+    item(edit, L("Pegar", "Paste"), #selector(NSText.paste(_:)), "v")
+    item(edit, L("Seleccionar todo", "Select All"), #selector(NSText.selectAll(_:)), "a")
+    let view = NSMenu(title: L("Ver", "View"))
+    item(view, L("Recargar", "Reload"), #selector(reload(_:)), "r")
+    item(view, L("Ampliar", "Zoom In"), #selector(zoomIn(_:)), "+")
+    item(view, L("Reducir", "Zoom Out"), #selector(zoomOut(_:)), "-")
+    item(view, L("Tamaño real", "Actual Size"), #selector(zoomReset(_:)), "0")
+    let win = NSMenu(title: L("Ventana", "Window"))
+    item(win, L("Minimizar", "Minimize"), #selector(NSWindow.performMiniaturize(_:)), "m")
+    item(win, L("Cerrar", "Close"), #selector(NSWindow.performClose(_:)), "w")
+    for (t, m) in [("Consolas de Claude", app), (L("Edición", "Edit"), edit), (L("Ver", "View"), view), (L("Ventana", "Window"), win)] {
       let top = NSMenuItem(title: t, action: nil, keyEquivalent: ""); top.submenu = m; main.addItem(top)
     }
     NSApp.mainMenu = main

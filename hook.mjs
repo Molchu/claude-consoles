@@ -1,5 +1,5 @@
 // Hook de Claude Code para «Consolas de Claude». Lo invoca cada sesión lanzada
-// desde la plataforma (SessionStart / UserPromptSubmit / Stop). Reenvía el evento
+// desde la plataforma (ver hookSettings en server.mjs). Reenvía el evento
 // al servidor local y, si este responde con una decisión, la imprime para Claude.
 // Fuera de la plataforma (sin CONSOLAS_ID) no hace nada.
 const { CONSOLAS_ID, CONSOLAS_TOKEN, CONSOLAS_PORT } = process.env;
@@ -21,7 +21,9 @@ process.stdin.on('end', async () => {
       signal: AbortSignal.timeout(5000),
     });
     const out = await res.json();
-    if (out && Object.keys(out).length) process.stdout.write(JSON.stringify(out));
+    // PreCompact recibe texto plano (instrucciones para el resumen); el resto, JSON.
+    if (out?.text) process.stdout.write(out.text);
+    else if (out && Object.keys(out).length) process.stdout.write(JSON.stringify(out));
   } catch {
     // Si la plataforma no responde, la sesión sigue normal.
   }

@@ -4,11 +4,11 @@ const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 // Por si el servidor no envía la lista (p. ej. una versión vieja aún corriendo).
 const FALLBACK_MODELS = [
-  { id: '', label: 'Por defecto (configuración de Claude Code)', group: 'Recomendado' },
-  { id: 'fable', label: 'Fable (última versión)', group: 'Siempre la versión más nueva' },
-  { id: 'opus', label: 'Opus (última versión)', group: 'Siempre la versión más nueva' },
-  { id: 'sonnet', label: 'Sonnet (última versión)', group: 'Siempre la versión más nueva' },
-  { id: 'haiku', label: 'Haiku (última versión)', group: 'Siempre la versión más nueva' },
+  { id: '', label: T('Por defecto (configuración de Claude Code)'), group: T('Recomendado') },
+  { id: 'fable', label: T('Fable (última versión)'), group: T('Siempre la versión más nueva') },
+  { id: 'opus', label: T('Opus (última versión)'), group: T('Siempre la versión más nueva') },
+  { id: 'sonnet', label: T('Sonnet (última versión)'), group: T('Siempre la versión más nueva') },
+  { id: 'haiku', label: T('Haiku (última versión)'), group: T('Siempre la versión más nueva') },
 ];
 const COLORS = ['#8b5cf6', '#3b82f6', '#06b6d4', '#10b981', '#84cc16', '#f59e0b', '#f97316', '#ef4444', '#ec4899', '#94a3b8'];
 
@@ -32,13 +32,15 @@ function connect() {
   ws.onopen = () => { for (const id of terms.keys()) terms.get(id).attached = false; if (S.activeId) attach(S.activeId); };
   ws.onclose = () => {
     if (S.off) return;
-    toast('Conexión perdida con el servidor, reintentando…', true); setTimeout(connect, 1500);
+    toast(T('Conexión perdida con el servidor, reintentando…'), true); setTimeout(connect, 1500);
   };
 }
 const wsSend = (m) => { if (ws?.readyState === 1) ws.send(JSON.stringify(m)); };
 
 function onMsg(m) {
   if (m.type === 'state') {
+    if (m.settings.language && m.settings.language !== LANG) { localSet('lang', m.settings.language); return location.reload(); }
+    if (!m.settings.language && !S.langSent) { S.langSent = true; api('PUT', '/api/settings', { language: LANG }).catch(() => {}); }
     const prev = new Map(S.consoles.map((c) => [c.id, c]));
     Object.assign(S, { settings: m.settings, groups: m.groups, consoles: m.consoles, home: m.home, models: m.models, defaultModel: m.defaultModel });
     for (const c of S.consoles) track(prev.get(c.id), c);
@@ -57,8 +59,8 @@ function onMsg(m) {
     const c = con(m.id);
     if (!m.data && c && c.runtime.status !== 'running') {
       t.term.write(`\x1b[38;5;244m${c.currentSessionId
-        ? 'Consola detenida. Pulsa «Reanudar» para seguir con la última sesión.'
-        : 'Consola nueva. Pulsa «Iniciar» para abrir Claude Code aquí.'}\x1b[0m\r\n`);
+        ? T('Consola detenida. Pulsa «Reanudar» para seguir con la última sesión.')
+        : T('Consola nueva. Pulsa «Iniciar» para abrir Claude Code aquí.')}\x1b[0m\r\n`);
     }
     setTimeout(() => { fitActive(); wsSend({ type: 'redraw', id: m.id }); }, 60);
   } else if (m.type === 'data') {
@@ -74,19 +76,20 @@ const grp = (id) => S.groups.find((g) => g.id === id);
 const short = (p) => (p || '').replace(S.home, '~');
 const fmtK = (n) => (n >= 1e6 ? +(n / 1e6).toFixed(2) + 'M' : Math.round(n / 1000) + 'k');
 function ago(ms) {
-  if (!ms) return 'nunca';
+  if (!ms) return T('nunca');
   const s = Math.round((Date.now() - ms) / 1000);
-  if (s < 10) return 'hace un momento';
-  if (s < 60) return `hace ${s} s`;
-  if (s < 3600) return `hace ${Math.round(s / 60)} min`;
-  if (s < 86400) return `hace ${Math.round(s / 3600)} h`;
-  return new Date(ms).toLocaleString('es-CO', { dateStyle: 'medium', timeStyle: 'short' });
+  if (s < 10) return T('hace un momento');
+  if (s < 60) return T`hace ${s} s`;
+  if (s < 3600) return T`hace ${Math.round(s / 60)} min`;
+  if (s < 86400) return T`hace ${Math.round(s / 3600)} h`;
+  return new Date(ms).toLocaleString(LOC, { dateStyle: 'medium', timeStyle: 'short' });
 }
 function statusOf(c) {
   const r = c.runtime;
-  if (r.renew) return ['renew', r.renew === 'handoff' ? 'Escribiendo traspaso…' : 'Renovando…'];
-  if (r.status === 'running') return r.busy ? ['busy', 'Trabajando'] : ['running', 'Lista'];
-  return ['stopped', c.currentSessionId ? 'Detenida' : 'Sin iniciar'];
+  if (r.status === 'running' && r.waiting) return ['wait', r.waiting.kind === 'question' ? T('Te pregunta algo') : T('Pide permiso')];
+  if (r.renew) return ['renew', r.renew === 'handoff' ? T('Escribiendo traspaso…') : T('Renovando…')];
+  if (r.status === 'running') return r.busy ? ['busy', T('Trabajando')] : ['running', T('Lista')];
+  return ['stopped', c.currentSessionId ? T('Detenida') : T('Sin iniciar')];
 }
 // Modelo real según el servidor; con un servidor anterior, lo mejor que se sabe.
 function modelOf(c) {
@@ -115,20 +118,22 @@ const viewing = (id) => id === S.activeId && document.hasFocus() && !document.hi
 function track(prev, c) {
   if (!prev || S.off) return;
   const a = prev.runtime; const b = c.runtime;
-  if (a.renew || b.renew) return; // la renovación cierra y abre sesiones a propósito
+  const asks = b.status === 'running' && !a.waiting && !!b.waiting; // pide permiso o pregunta algo
+  if (!asks && (a.renew || b.renew)) return; // la renovación cierra y abre sesiones a propósito
   const finished = a.status === 'running' && a.busy && b.status === 'running' && !b.busy;
   const died = a.status === 'running' && b.status !== 'running';
-  if (!finished && !died) return;
+  if (!finished && !died && !asks) return;
   if (viewing(c.id)) return;
   attention.add(c.id);
   const g = grp(c.groupId);
   const title = `${g ? g.name + ' · ' : ''}${c.name}`;
-  const body = died ? 'La sesión de Claude se cerró.' : 'Claude terminó y espera tu respuesta.';
+  const body = asks ? (b.waiting.kind === 'question' ? T('Claude te hizo una pregunta.') : b.waiting.tool ? T`Claude pide permiso para usar ${b.waiting.tool}.` : T('Claude pide permiso para continuar.'))
+    : died ? T('La sesión de Claude se cerró.') : T('Claude terminó y espera tu respuesta.');
   if (native) toNative({ type: 'notify', id: c.id, title, body });
   else if (window.Notification?.permission === 'granted') {
     const n = new Notification(title, { body, tag: c.id }); n.onclick = () => { focus(); select(c.id); };
   }
-  if (document.hasFocus()) toast(`${title}: ${died ? 'se cerró' : 'terminó'}`);
+  if (document.hasFocus()) toast(`${title}: ${asks ? T('te necesita') : died ? T('se cerró') : T('terminó')}`);
   syncAttention();
 }
 function syncAttention() {
@@ -160,8 +165,8 @@ addEventListener('keydown', (e) => {
   else if (cmd && e.shiftKey && (e.code === 'BracketRight' || e.code === 'BracketLeft')) step(e.code === 'BracketRight' ? 1 : -1);
   else if (e.ctrlKey && !e.metaKey && e.key === 'Tab') step(e.shiftKey ? -1 : 1);
   else if (cmd && !e.shiftKey && e.key.toLowerCase() === 'j') {
-    const list = order().filter((c) => attention.has(c.id));
-    if (list.length) select(list[0].id); else toast('Ninguna consola está esperando');
+    const list = order().filter((c) => c.id !== S.activeId && (attention.has(c.id) || needs(c)));
+    if (list.length) select(list[0].id); else toast(T('Ninguna consola está esperando'));
   } else if (cmd && !e.shiftKey && e.key.toLowerCase() === 'k') { const q = $('#search'); q.focus(); q.select(); }
   else done = false;
   if (done) { e.preventDefault(); e.stopPropagation(); }
@@ -198,17 +203,19 @@ function lastAt(c) {
 function agoShort(ms) {
   if (!ms) return '';
   const s = Math.round((Date.now() - ms) / 1000);
-  if (s < 60) return 'ahora';
+  if (s < 60) return T('ahora');
   if (s < 3600) return `${Math.round(s / 60)} min`;
   if (s < 86400) return `${Math.round(s / 3600)} h`;
   const d = Math.round(s / 86400);
-  return d < 30 ? `${d} d` : new Date(ms).toLocaleDateString('es-CO', { day: 'numeric', month: 'short' });
+  return d < 30 ? `${d} d` : new Date(ms).toLocaleDateString(LOC, { day: 'numeric', month: 'short' });
 }
 function rowState(c) {
   const [st, label] = statusOf(c);
-  if (attention.has(c.id)) return ['attn', 'Te espera'];
+  if (st === 'wait') return ['attn', label];
+  if (attention.has(c.id)) return ['attn', T('Te espera')];
   return [st, label];
 }
+const needs = (c) => c.runtime.status === 'running' && !!c.runtime.waiting;
 const modelTag = (c) => { const m = modelOf(c); return m.kind === 'next' ? '' : ` · ${esc(niceModel(m.id))}`; };
 function conRow(c, { showGroup = false, num = 0 } = {}) {
   const g = grp(c.groupId) || {}; const r = c.runtime;
@@ -225,12 +232,12 @@ function conRow(c, { showGroup = false, num = 0 } = {}) {
     </div>
     ${!showGroup && (st === 'attn' || st === 'busy' || st === 'renew') ? `<span class="row-meta st">${esc(label)}</span>` : !showGroup && when ? `<span class="row-meta">${when}</span>` : ''}
     ${r.ctx ? `<span class="pct ${pc}">${p}%</span>` : ''}${num ? `<kbd>⌘${num}</kbd>` : ''}
-    <button class="quick ${running ? 'stop' : ''}" data-quick="${c.id}" title="${running ? 'Detener' : c.currentSessionId ? 'Reanudar' : 'Iniciar'}">${running ? ICON.stop : ICON.play}</button>
+    <button class="quick ${running ? 'stop' : ''}" data-quick="${c.id}" title="${running ? T('Detener') : c.currentSessionId ? T('Reanudar') : T('Iniciar')}">${running ? ICON.stop : ICON.play}</button>
     ${pc ? `<span class="ctxbar"><i class="${pc}" style="width:${Math.min(p, 100)}%"></i></span>` : ''}
   </div>`;
 }
 function groupBadge(list) {
-  if (list.some((c) => attention.has(c.id))) return 'attn';
+  if (list.some((c) => attention.has(c.id) || needs(c))) return 'attn';
   if (list.some((c) => c.runtime.status === 'running' && c.runtime.busy)) return 'busy';
   if (list.some((c) => c.runtime.status === 'running')) return 'running';
   return '';
@@ -241,21 +248,21 @@ function renderTree() {
   const nums = new Map(order().slice(0, 9).map((c, i) => [c.id, i + 1]));
   const visible = S.consoles.filter((c) => showArch || !c.archived);
   const isActive = (c) => c.runtime.status === 'running' || !!c.runtime.renew;
-  const nAct = visible.filter(isActive).length; const nWait = visible.filter((c) => attention.has(c.id)).length;
+  const nAct = visible.filter(isActive).length; const nWait = visible.filter((c) => attention.has(c.id) || needs(c)).length;
   $('#f-active').textContent = nAct || ''; $('#f-waiting').textContent = nWait || '';
   $$('#filters button').forEach((b) => b.classList.toggle('on', b.dataset.filter === S.filter));
-  const pass = (c) => S.filter === 'all' || (S.filter === 'active' ? isActive(c) : attention.has(c.id));
+  const pass = (c) => S.filter === 'all' || (S.filter === 'active' ? isActive(c) : attention.has(c.id) || needs(c));
 
   let html = '';
   // «Ahora»: lo que está trabajando o te espera, de cualquier empresa.
   const now = order().filter((c) => attention.has(c.id) || isActive(c))
     .sort((a, b) => (attention.has(b.id) - attention.has(a.id)) || (lastAt(b) - lastAt(a)));
   if (!q && S.filter === 'all' && now.length) {
-    html += `<div class="sec-head">Ahora <span class="n">${now.length}</span></div><div class="now">${now.map((c) => conRow(c, { showGroup: true })).join('')}</div>`;
+    html += `<div class="sec-head">${T`Ahora`} <span class="n">${now.length}</span></div><div class="now">${now.map((c) => conRow(c, { showGroup: true })).join('')}</div>`;
   }
-  html += `<div class="sec-head">Empresas <span class="n">${S.groups.length}</span><span class="sec-tools">
-      <button data-act="fold-all" title="Plegar / desplegar todas">${ICON.fold}</button>
-      <button data-act="new-group" title="Nuevo grupo">${ICON.plus}</button></span></div>`;
+  html += `<div class="sec-head">${T`Empresas`} <span class="n">${S.groups.length}</span><span class="sec-tools">
+      <button data-act="fold-all" title="${T`Plegar / desplegar todas`}">${ICON.fold}</button>
+      <button data-act="new-group" title="${T`Nuevo grupo`}">${ICON.plus}</button></span></div>`;
 
   let shown = 0;
   for (const g of S.groups) {
@@ -265,7 +272,7 @@ function renderTree() {
     if ((q || S.filter !== 'all') && !list.length) continue;
     shown++;
     const badge = groupBadge(all);
-    const tools = `<span class="row-tools"><button data-addcon="${g.id}" title="Nueva consola">${ICON.plus}</button><button data-gmenu="${g.id}" title="Más opciones">${ICON.more}</button></span>`;
+    const tools = `<span class="row-tools"><button data-addcon="${g.id}" title="${T`Nueva consola`}">${ICON.plus}</button><button data-gmenu="${g.id}" title="${T`Más opciones`}">${ICON.more}</button></span>`;
     const av = `<span class="av">${esc(mono(g.name))}<i class="badge ${badge}"></i></span>`;
     if (all.length === 1 && list.length === 1) {
       // Empresa con una sola consola: una fila que la abre directamente.
@@ -278,25 +285,25 @@ function renderTree() {
             <div class="row-sub">${c.name !== 'General' ? esc(c.name) + ' · ' : ''}<b>${esc(label)}</b>${when && st !== 'busy' ? ` · ${when}` : ''}</div></div>
           ${r.ctx ? `<span class="pct ${pc}">${p}%</span>` : ''}${num ? `<kbd>⌘${num}</kbd>` : ''}
           ${tools}
-          <button class="quick ${running ? 'stop' : ''}" data-quick="${c.id}" title="${running ? 'Detener' : c.currentSessionId ? 'Reanudar' : 'Iniciar'}">${running ? ICON.stop : ICON.play}</button>
+          <button class="quick ${running ? 'stop' : ''}" data-quick="${c.id}" title="${running ? T('Detener') : c.currentSessionId ? T('Reanudar') : T('Iniciar')}">${running ? ICON.stop : ICON.play}</button>
           ${pc ? `<span class="ctxbar"><i class="${pc}" style="width:${Math.min(p, 100)}%"></i></span>` : ''}
         </div></div>`;
       continue;
     }
     const nRun = all.filter((c) => c.runtime.status === 'running').length;
-    const nAtt = all.filter((c) => attention.has(c.id)).length;
-    const sum = `<span class="grp-sum">${nAtt ? `<span class="pill attn" title="Te esperan">${nAtt}</span>` : ''}${nRun ? `<span class="pill ok" title="Abiertas">${nRun} ▸</span>` : ''}</span>`;
+    const nAtt = all.filter((c) => attention.has(c.id) || needs(c)).length;
+    const sum = `<span class="grp-sum">${nAtt ? `<span class="pill attn" title="${T`Te esperan`}">${nAtt}</span>` : ''}${nRun ? `<span class="pill ok" title="${T`Abiertas`}">${nRun} ▸</span>` : ''}</span>`;
     const collapsed = g.collapsed && !q && S.filter === 'all';
     html += `<div class="grp ${collapsed ? 'collapsed' : ''}" data-grp="${g.id}" draggable="true">
       <div class="row grp-head" data-toggle="${g.id}" style="--gc:${esc(g.color)}">
         ${av}<div class="row-main"><div class="row-top"><span class="row-name">${esc(g.name)}</span></div>
-          <div class="row-sub">${all.length} consolas${nRun ? ` · <b style="color:var(--ok)">${nRun} ${nRun === 1 ? 'abierta' : 'abiertas'}</b>` : ''}</div></div>
+          <div class="row-sub">${all.length === 1 ? T('1 consola') : T`${all.length} consolas`}${nRun ? ` · <b style="color:var(--ok)">${nRun} ${nRun === 1 ? T('abierta') : T('abiertas')}</b>` : ''}</div></div>
         ${sum}${tools}${ICON.chev}
       </div>
-      <div class="grp-list">${list.map((c) => conRow(c, { num: nums.get(c.id) })).join('') || '<div class="grp-empty">Sin consolas</div>'}</div></div>`;
+      <div class="grp-list">${list.map((c) => conRow(c, { num: nums.get(c.id) })).join('') || '<div class="grp-empty">${T`Sin consolas`}</div>'}</div></div>`;
   }
-  if (!S.groups.length) html += `<div class="tree-empty">Crea tu primer grupo<br>(una empresa o un proyecto).</div>`;
-  else if (!shown) html += `<div class="tree-empty">${q ? `Nada coincide con «${esc(q)}».` : S.filter === 'waiting' ? 'Ninguna consola te está esperando.' : 'No hay consolas abiertas.'}</div>`;
+  if (!S.groups.length) html += `<div class="tree-empty">${T`Crea tu primer grupo<br>(una empresa o un proyecto).`}</div>`;
+  else if (!shown) html += `<div class="tree-empty">${q ? T`Nada coincide con «${esc(q)}».` : S.filter === 'waiting' ? T('Ninguna consola te está esperando.') : T('No hay consolas abiertas.')}</div>`;
   $('#tree').innerHTML = html;
   // Si la activa ya sale en «Ahora», abajo se marca más suave (una sola selección a la vista).
   $('#tree').classList.toggle('has-now', !!$('#tree .now .active'));
@@ -306,7 +313,7 @@ setInterval(() => { if (!$('#menu').hidden || document.hidden) return; renderTre
 async function quick(id) {
   const c = con(id); if (!c) return;
   if (c.runtime.status === 'running') {
-    if (confirm(`¿Detener «${c.name}»? Podrás reanudarla después.`)) api('POST', `/api/consoles/${id}/stop`).catch((e) => toast(e.message, true));
+    if (confirm(T`¿Detener «${c.name}»? Podrás reanudarla después.`)) api('POST', `/api/consoles/${id}/stop`).catch((e) => toast(e.message, true));
     return;
   }
   if (S.activeId !== id) select(id);
@@ -366,18 +373,18 @@ function consoleMenu(c, x, y) {
   const running = c.runtime.status === 'running';
   const others = S.groups.filter((g) => g.id !== c.groupId);
   showMenu([
-    running ? { text: 'Detener', run: () => quick(c.id) } : { text: c.currentSessionId ? 'Reanudar' : 'Iniciar', run: () => quick(c.id) },
-    { text: 'Renovar sesión…', disabled: !c.currentSessionId || !!c.runtime.renew, run: () => { select(c.id); renew(); } },
+    running ? { text: T('Detener'), run: () => quick(c.id) } : { text: c.currentSessionId ? T('Reanudar') : T('Iniciar'), run: () => quick(c.id) },
+    { text: T('Renovar sesión…'), disabled: !c.currentSessionId || !!c.runtime.renew, run: () => { select(c.id); renew(); } },
     '-',
-    { text: 'Configurar…', run: () => consoleDialog(c) },
-    { text: 'Duplicar en este grupo', run: async () => { const nc = await api('POST', '/api/consoles', { name: c.name + ' 2', groupId: c.groupId, model: c.model, enforceMd: c.enforceMd, autoRenew: c.autoRenew }); select(nc.id); } },
-    { text: c.archived ? 'Desarchivar' : 'Archivar', run: () => api('PUT', `/api/consoles/${c.id}`, { archived: !c.archived }) },
+    { text: T('Configurar…'), run: () => consoleDialog(c) },
+    { text: T('Duplicar en este grupo'), run: async () => { const nc = await api('POST', '/api/consoles', { name: c.name + ' 2', groupId: c.groupId, model: c.model, enforceMd: c.enforceMd, autoRenew: c.autoRenew }); select(nc.id); } },
+    { text: c.archived ? T('Desarchivar') : T('Archivar'), run: () => api('PUT', `/api/consoles/${c.id}`, { archived: !c.archived }) },
     '-',
-    { text: 'Abrir carpeta en Finder', run: () => openPath('consoles', c.id, 'folder') },
-    { text: 'Abrir el md de contexto', run: () => openPath('consoles', c.id, 'md') },
-    { text: 'Copiar ruta del md', run: () => navigator.clipboard.writeText(c.mdPathAbs).then(() => toast('Ruta copiada')) },
-    ...(others.length ? ['-', { label: 'Mover a' }, ...others.map((g) => ({ text: g.name, dot: g.color,
-      run: () => { if (confirm(`¿Mover «${c.name}» a «${g.name}»? Su md y su carpeta de trabajo no se mueven.`)) api('PUT', `/api/consoles/${c.id}`, { groupId: g.id }); } }))] : []),
+    { text: T('Abrir carpeta en Finder'), run: () => openPath('consoles', c.id, 'folder') },
+    { text: T('Abrir el md de contexto'), run: () => openPath('consoles', c.id, 'md') },
+    { text: T('Copiar ruta del md'), run: () => navigator.clipboard.writeText(c.mdPathAbs).then(() => toast(T('Ruta copiada'))) },
+    ...(others.length ? ['-', { label: T('Mover a') }, ...others.map((g) => ({ text: g.name, dot: g.color,
+      run: () => { if (confirm(T`¿Mover «${c.name}» a «${g.name}»? Su md y su carpeta de trabajo no se mueven.`)) api('PUT', `/api/consoles/${c.id}`, { groupId: g.id }); } }))] : []),
   ], x, y);
 }
 function groupMenu(g, x, y) {
@@ -385,12 +392,12 @@ function groupMenu(g, x, y) {
   const list = S.consoles.filter((c) => c.groupId === g.id && !c.archived);
   const stopped = list.filter((c) => c.runtime.status !== 'running');
   showMenu([
-    { text: 'Nueva consola', run: () => consoleDialog(null, g.id) },
-    { text: `Abrir todas (${stopped.length})`, disabled: !stopped.length, run: () => stopped.forEach((c) => api('POST', `/api/consoles/${c.id}/start`, { mode: 'auto' }).catch(() => {})) },
+    { text: T('Nueva consola'), run: () => consoleDialog(null, g.id) },
+    { text: T`Abrir todas (${stopped.length})`, disabled: !stopped.length, run: () => stopped.forEach((c) => api('POST', `/api/consoles/${c.id}/start`, { mode: 'auto' }).catch(() => {})) },
     '-',
-    { text: 'Editar grupo…', run: () => groupDialog(g) },
-    { text: 'Abrir carpeta en Finder', run: () => openPath('groups', g.id) },
-    { text: g.collapsed ? 'Desplegar' : 'Plegar', disabled: list.length < 2, run: () => { toggleGroup(g); renderTree(); } },
+    { text: T('Editar grupo…'), run: () => groupDialog(g) },
+    { text: T('Abrir carpeta en Finder'), run: () => openPath('groups', g.id) },
+    { text: g.collapsed ? T('Desplegar') : T('Plegar'), disabled: list.length < 2, run: () => { toggleGroup(g); renderTree(); } },
   ], x, y);
 }
 
@@ -446,7 +453,7 @@ function groupMenu(g, x, y) {
 
 // ------------------------------------------------------------ consola activa
 function select(id) {
-  if (S.mdDirty && !confirm('Tienes cambios sin guardar en el md. ¿Descartarlos?')) return;
+  if (S.mdDirty && !confirm(T('Tienes cambios sin guardar en el md. ¿Descartarlos?'))) return;
   S.mdDirty = false;
   S.activeId = id; localSet('activeId', id || '');
   const g = id && grp(con(id)?.groupId);
@@ -471,25 +478,25 @@ function renderHead() {
   $('#cv-av').textContent = mono(g?.name);
   $('#cv-group').textContent = g?.name || '—';
   $('#cv-name').textContent = c.name;
-  $('.cv-id').title = `${short(c.cwd)}\n${c.currentSessionId ? `Sesión ${c.currentSessionId.slice(0, 8)} · ${c.sessions.length} en total${c.renewals ? ` · renovada ${c.renewals} ${c.renewals === 1 ? 'vez' : 'veces'}` : ''}` : 'Sin sesión'}`;
-  $('#btn-folder').title = `Abrir ${short(c.cwd)} en Finder`;
+  $('.cv-id').title = `${short(c.cwd)}\n${c.currentSessionId ? T`Sesión ${c.currentSessionId.slice(0, 8)} · ${c.sessions.length} en total` + (c.renewals ? T` · renovaciones: ${c.renewals}` : '') : T('Sin sesión')}`;
+  $('#btn-folder').title = T`Abrir ${short(c.cwd)} en Finder`;
   const [st, label] = statusOf(c);
   const s = $('#cv-status'); s.className = 'status ' + st; s.textContent = label;
   const m = modelOf(c);
-  $('#cv-model-kind').textContent = { live: 'Modelo en uso', last: 'Último modelo', next: r.status === 'running' ? 'Modelo elegido' : 'Iniciará con' }[m.kind];
-  $('#cv-model-name').textContent = niceModel(m.id) || 'Predeterminado';
-  $('#cv-model').title = `${m.id || 'El predeterminado de Claude Code'}\nClic para configurar la consola`;
+  $('#cv-model-kind').textContent = { live: T('Modelo en uso'), last: T('Último modelo'), next: r.status === 'running' ? T('Modelo elegido') : T('Iniciará con') }[m.kind];
+  $('#cv-model-name').textContent = niceModel(m.id) || T('Predeterminado');
+  $('#cv-model').title = `${m.id || T('El predeterminado de Claude Code')}\n${T`Clic para configurar la consola`}`;
 
   const p = r.pct; const cls = pctClass(p);
   $('#cv-ctx').className = 'fact ctx ' + cls;
   $('#cv-ctx-fill').style.width = Math.min(p, 100) + '%';
-  $('#cv-ctx-label').textContent = r.ctx ? `${fmtK(r.ctx.tokens)} de ${fmtK(r.limit)}` : '';
+  $('#cv-ctx-label').textContent = r.ctx ? T`${fmtK(r.ctx.tokens)} de ${fmtK(r.limit)}` : '';
   $('#cv-ctx-pct').textContent = r.ctx ? `${p}%` : '—';
 
   const running = r.status === 'running';
   const start = $('#btn-start');
   start.hidden = running;
-  start.textContent = c.currentSessionId ? 'Reanudar' : 'Iniciar';
+  start.textContent = c.currentSessionId ? T('Reanudar') : T('Iniciar');
   $('#btn-stop').hidden = !running;
   const rb = $('#btn-renew');
   rb.disabled = !!r.renew || (!c.currentSessionId);
@@ -498,14 +505,14 @@ function renderHead() {
   const b = $('#cv-banner');
   if (r.renew === 'handoff') {
     b.hidden = false; b.className = 'banner info';
-    b.innerHTML = `<span>Claude está escribiendo el traspaso en el md. Cuando termine, la sesión se cierra y se abre una nueva que retoma desde el archivo.</span>
-      <button class="btn" data-act="renew-force">Renovar ya sin esperar</button><button class="btn ghost" data-act="renew-cancel">Cancelar</button>`;
+    b.innerHTML = `<span>${T`Claude está escribiendo el traspaso en el md. Cuando termine, la sesión se cierra y se abre una nueva que retoma desde el archivo.`}</span>
+      <button class="btn" data-act="renew-force">${T`Renovar ya sin esperar`}</button><button class="btn ghost" data-act="renew-cancel">${T`Cancelar`}</button>`;
   } else if (r.renew === 'restarting') {
-    b.hidden = false; b.className = 'banner info'; b.textContent = 'Abriendo la sesión nueva desde el md…';
+    b.hidden = false; b.className = 'banner info'; b.textContent = T('Abriendo la sesión nueva desde el md…');
   } else if (cls === 'bad' && r.ctx) {
     b.hidden = false; b.className = 'banner warn';
-    b.innerHTML = `<span>El contexto va en <b>${p}%</b>. Conviene renovar: Claude deja todo en el md y sigue en una sesión limpia.</span>
-      <button class="btn" data-act="renew">Renovar ahora</button>`;
+    b.innerHTML = `<span>${T`El contexto va en <b>${p}%</b>. Conviene renovar: Claude deja todo en el md y sigue en una sesión limpia.`}</span>
+      <button class="btn" data-act="renew">${T`Renovar ahora`}</button>`;
   } else b.hidden = true;
   renderFresh();
 }
@@ -521,7 +528,7 @@ function renderFresh() {
   const r = c.runtime; const el = $('#md-fresh');
   const stale = r.turnStartedAt && r.mdMtime && r.mdMtime < r.turnStartedAt && !r.busy;
   el.className = 'md-fresh' + (stale ? ' stale' : '') + (Date.now() - (r.mdMtime || 0) < 4000 ? ' flash' : '');
-  el.textContent = `Actualizado ${ago(r.mdMtime)}` + (stale ? ' · sin cambios en el último turno' : c.enforceMd === false ? ' · no obligatorio' : '');
+  el.textContent = T`Actualizado ${ago(r.mdMtime)}` + (stale ? T(' · sin cambios en el último turno') : c.enforceMd === false ? T(' · no obligatorio') : '');
 }
 setInterval(renderFresh, 15000);
 
@@ -565,14 +572,14 @@ $('#btn-start').onclick = async () => {
   catch (e) { toast(e.message, true); }
 };
 $('#btn-stop').onclick = () => {
-  if (confirm('¿Detener esta sesión? Podrás reanudarla después.')) api('POST', `/api/consoles/${S.activeId}/stop`);
+  if (confirm(T('¿Detener esta sesión? Podrás reanudarla después.'))) api('POST', `/api/consoles/${S.activeId}/stop`);
 };
 function renew() {
   const c = con(S.activeId);
   const running = c.runtime.status === 'running';
   const msg = running
-    ? 'Claude va a escribir el traspaso completo en el md; al terminar se cierra esta sesión y se abre una nueva que retoma desde el archivo. ¿Continuar?'
-    : 'La sesión está detenida: se abrirá una sesión nueva que retoma desde el md actual. ¿Continuar?';
+    ? T('Claude va a escribir el traspaso completo en el md; al terminar se cierra esta sesión y se abre una nueva que retoma desde el archivo. ¿Continuar?')
+    : T('La sesión está detenida: se abrirá una sesión nueva que retoma desde el md actual. ¿Continuar?');
   if (confirm(msg)) api('POST', `/api/consoles/${c.id}/renew`, {}).catch((e) => toast(e.message, true));
 }
 $('#btn-renew').onclick = renew;
@@ -583,9 +590,9 @@ async function loadMd(fromWatch) {
   const j = await api('GET', `/api/consoles/${id}/md`).catch(() => null);
   if (!j || id !== S.activeId) return;
   $('#md-path').textContent = j.path.split('/').pop(); $('#md-path').title = short(j.path);
-  $('#md-view').innerHTML = j.text.trim() ? marked.parse(j.text) : '<p class="dim">El archivo está vacío.</p>';
+  $('#md-view').innerHTML = j.text.trim() ? marked.parse(j.text) : '<p class="dim">${T`El archivo está vacío.`}</p>';
   if (!S.mdDirty) $('#md-text').value = j.text;
-  else if (fromWatch) toast('Claude actualizó el md mientras lo editabas: guarda o recarga.', true);
+  else if (fromWatch) toast(T('Claude actualizó el md mientras lo editabas: guarda o recarga.'), true);
   const c = con(id); if (c) { c.runtime.mdMtime = j.mtime; renderFresh(); }
 }
 $$('[data-mdtab]').forEach((b) => b.onclick = () => {
@@ -596,7 +603,7 @@ $$('[data-mdtab]').forEach((b) => b.onclick = () => {
 $('#md-text').addEventListener('input', () => { S.mdDirty = true; });
 $('#btn-md-save').onclick = async () => {
   await api('PUT', `/api/consoles/${S.activeId}/md`, { text: $('#md-text').value });
-  S.mdDirty = false; toast('md guardado'); loadMd(false);
+  S.mdDirty = false; toast(T('md guardado')); loadMd(false);
 };
 $('#btn-md-toggle').onclick = () => {
   const body = $('#cv-body'); body.classList.toggle('no-md');
@@ -621,7 +628,7 @@ const mdW = localGet('mdW'); if (mdW) $('#cv-body').style.setProperty('--md-w', 
 })();
 
 // ------------------------------------------------------------ diálogos
-function openDialog({ title, body, ok = 'Guardar', danger, onDanger, onOk }) {
+function openDialog({ title, body, ok = T('Guardar'), danger, onDanger, onOk }) {
   const d = $('#dlg');
   $('#dlg-title').textContent = title; $('#dlg-body').innerHTML = body; $('#dlg-err').textContent = '';
   $('#dlg-ok').textContent = ok;
@@ -641,21 +648,21 @@ async function groupDialog(g) {
   const { root, folders } = await api('GET', '/api/company-folders').catch(() => ({ root: '', folders: [] }));
   const R = short(root).replace(/\/$/, '');
   openDialog({
-    title: g ? 'Editar grupo' : 'Nuevo grupo',
+    title: g ? T('Editar grupo') : T('Nuevo grupo'),
     body: `
-      <label class="field"><span>Nombre</span><input type="text" name="name" value="${esc(g?.name)}" placeholder="Ej.: Acme, Mi tienda, Blog…" required></label>
+      <label class="field"><span>${T`Nombre`}</span><input type="text" name="name" value="${esc(g?.name)}" placeholder="${T`Ej.: Acme, Mi tienda, Blog…`}" required></label>
       <div class="field"><span>Color</span>${colorPicker(g?.color || COLORS[S.groups.length % COLORS.length])}</div>
-      <label class="field"><span>Carpeta de la empresa (obligatoria)</span>
-        <input type="text" name="cwd" list="company-folders" value="${esc(g ? short(g.cwd) : '')}" placeholder="${esc(R)}/&lt;empresa&gt;" required>
+      <label class="field"><span>${T`Carpeta de la empresa (obligatoria)`}</span>
+        <input type="text" name="cwd" list="company-folders" value="${esc(g ? short(g.cwd) : '')}" placeholder="${esc(R)}/&lt;${T`empresa`}&gt;" required>
         <datalist id="company-folders">${folders.map((f) => `<option value="${esc(R + '/' + f)}">`).join('')}</datalist>
-        <small>Se llena sola con la raíz de empresas (${esc(R)}) + el nombre. Puedes elegir una carpeta que ya exista${folders.length ? ` (${folders.slice(0, 6).map(esc).join(', ')}${folders.length > 6 ? '…' : ''})` : ''}. Si no existe, se crea. Aquí arrancan sus consolas.</small></label>
-      <div class="field"><span>Estructura de la carpeta</span><pre class="tree-preview" id="tree-preview"></pre>
-        <small>Se crean las subcarpetas que falten; lo que ya exista no se toca. La estructura se cambia en Ajustes.</small></div>`,
-    danger: g ? 'Eliminar grupo' : null,
-    onDanger: async () => { if (!confirm(`¿Eliminar el grupo «${g.name}»?`)) return false; await api('DELETE', `/api/groups/${g.id}`); return true; },
+        <small>${T`Se llena sola con la carpeta raíz (${esc(R)}) y el nombre. Puedes elegir una carpeta que ya exista`}${folders.length ? ` (${folders.slice(0, 6).map(esc).join(', ')}${folders.length > 6 ? '…' : ''})` : ''}. ${T`Si no existe, se crea. Aquí arrancan sus consolas.`}</small></label>
+      <div class="field"><span>${T`Estructura de la carpeta`}</span><pre class="tree-preview" id="tree-preview"></pre>
+        <small>${T`Se crean las subcarpetas que falten; lo que ya exista no se toca. La estructura se cambia en Ajustes.`}</small></div>`,
+    danger: g ? T('Eliminar grupo') : null,
+    onDanger: async () => { if (!confirm(T`¿Eliminar el grupo «${g.name}»?`)) return false; await api('DELETE', `/api/groups/${g.id}`); return true; },
     onOk: async (f) => {
       const body = { name: f.get('name'), color: f.get('color') || COLORS[0], cwd: f.get('cwd').trim() };
-      if (!body.cwd) throw new Error('Indica la carpeta de la empresa.');
+      if (!body.cwd) throw new Error(T('Indica la carpeta de la empresa.'));
       if (g) await api('PUT', `/api/groups/${g.id}`, body); else await api('POST', '/api/groups', body);
     },
   });
@@ -663,9 +670,9 @@ async function groupDialog(g) {
   const name = $('#dlg-body [name=name]'); const cwd = $('#dlg-body [name=cwd]');
   let manual = !!g;
   const preview = () => {
-    const base = (cwd.value.trim() || `${R}/<empresa>`).replace(/\/$/, '');
+    const base = (cwd.value.trim() || `${R}/<${T('empresa')}>`).replace(/\/$/, '');
     const subs = [...new Set([S.settings.contextFolder || 'contexto', ...(S.settings.companyFolders || [])])];
-    $('#tree-preview').textContent = `${base}/\n` + subs.map((f, i) => `${i === subs.length - 1 ? '└─' : '├─'} ${f}/${f === (S.settings.contextFolder || 'contexto') ? '   ← md de las consolas' : ''}`).join('\n');
+    $('#tree-preview').textContent = `${base}/\n` + subs.map((f, i) => `${i === subs.length - 1 ? '└─' : '├─'} ${f}/${f === (S.settings.contextFolder || 'contexto') ? T('   ← md de las consolas') : ''}`).join('\n');
   };
   name.addEventListener('input', () => { if (!manual && R) cwd.value = name.value.trim() ? `${R}/${name.value.trim()}` : ''; preview(); });
   cwd.addEventListener('input', () => {
@@ -678,47 +685,47 @@ async function groupDialog(g) {
 }
 
 function consoleDialog(c, groupId) {
-  if (!S.groups.length) { toast('Primero crea un grupo'); return groupDialog(null); }
+  if (!S.groups.length) { toast(T('Primero crea un grupo')); return groupDialog(null); }
   const gid = c?.groupId || groupId || S.groups[0].id;
   const sessions = (c?.sessions || []).slice().reverse().map((s) => `<div class="${s.id === c.currentSessionId ? 'cur' : ''}">
-      <span class="mono">${s.id.slice(0, 8)}</span><span>${new Date(s.startedAt).toLocaleString('es-CO', { dateStyle: 'short', timeStyle: 'short' })}${s.endedAt ? ' → ' + new Date(s.endedAt).toLocaleTimeString('es-CO', { timeStyle: 'short' }) : ''}</span><span class="dim">${esc(s.reason)}</span></div>`).join('');
+      <span class="mono">${s.id.slice(0, 8)}</span><span>${new Date(s.startedAt).toLocaleString(LOC, { dateStyle: 'short', timeStyle: 'short' })}${s.endedAt ? ' → ' + new Date(s.endedAt).toLocaleTimeString(LOC, { timeStyle: 'short' }) : ''}</span><span class="dim">${esc(T(s.reason))}</span></div>`).join('');
   const list = S.models?.length ? S.models : FALLBACK_MODELS;
   const cur = c?.model || '';
-  if (cur && !list.some((m) => m.id === cur)) list.push({ id: cur, label: cur, group: 'Versión concreta' });
+  if (cur && !list.some((m) => m.id === cur)) list.push({ id: cur, label: cur, group: T('Versión concreta') });
   const groups = [...new Set(list.map((m) => m.group || ''))];
   const models = groups.map((g) => {
     const opts = list.filter((m) => (m.group || '') === g).map((m) => `<option value="${esc(m.id)}" ${cur === m.id ? 'selected' : ''}>${esc(m.label)}</option>`).join('');
     return g ? `<optgroup label="${esc(g)}">${opts}</optgroup>` : opts;
   }).join('');
   openDialog({
-    title: c ? 'Configurar consola' : 'Nueva consola',
+    title: c ? T('Configurar consola') : T('Nueva consola'),
     body: `
       <div class="row2">
-        <label class="field"><span>Nombre</span><input type="text" name="name" value="${esc(c?.name)}" placeholder="Ej.: Página web" required></label>
-        <label class="field"><span>Grupo</span><select name="groupId">${S.groups.map((g) => `<option value="${g.id}" ${g.id === gid ? 'selected' : ''}>${esc(g.name)}</option>`).join('')}</select></label>
+        <label class="field"><span>${T`Nombre`}</span><input type="text" name="name" value="${esc(c?.name)}" placeholder="${T`Ej.: Página web`}" required></label>
+        <label class="field"><span>${T`Grupo`}</span><select name="groupId">${S.groups.map((g) => `<option value="${g.id}" ${g.id === gid ? 'selected' : ''}>${esc(g.name)}</option>`).join('')}</select></label>
       </div>
-      <label class="field"><span>Modelo</span><select name="model">${models}</select>
-        <small>La ventana de contexto se ajusta sola al modelo (1M en los modelos actuales).${c?.runtime?.status === 'running' ? ' El cambio aplica la próxima vez que se inicie o renueve.' : ''}</small></label>
-      ${c ? '' : `<label class="field"><span>Objetivo (opcional)</span><textarea name="objective" placeholder="Queda escrito en el md para que Claude lo tenga presente.">${esc(c?.objective)}</textarea></label>`}
+      <label class="field"><span>${T`Modelo`}</span><select name="model">${models}</select>
+        <small>${T`La ventana de contexto se ajusta sola al modelo (1M en los modelos actuales).`}${c?.runtime?.status === 'running' ? T(' El cambio aplica la próxima vez que se inicie o renueve.') : ''}</small></label>
+      ${c ? '' : `<label class="field"><span>${T`Objetivo (opcional)`}</span><textarea name="objective" placeholder="${T`Queda escrito en el md para que Claude lo tenga presente.`}">${esc(c?.objective)}</textarea></label>`}
       <label class="check"><input type="checkbox" name="enforceMd" ${c?.enforceMd === false ? '' : 'checked'}>
-        <span>Exigir que Claude actualice el md en cada turno<small>Si termina un turno sin tocarlo, el hook lo detiene y le pide actualizarlo.</small></span></label>
+        <span>${T`Exigir que Claude actualice el md en cada turno`}<small>${T`Si termina un turno sin tocarlo, el hook lo detiene y le pide actualizarlo.`}</small></span></label>
       <label class="check"><input type="checkbox" name="autoRenew" ${c?.autoRenew ? 'checked' : ''}>
-        <span>Renovar sola al pasar el ${S.settings.renewPct}% de contexto<small>Al final de un turno, si se supera el umbral, hace el traspaso y abre la sesión nueva sin preguntar.</small></span></label>
-      ${c ? `<label class="check"><input type="checkbox" name="archived" ${c.archived ? 'checked' : ''}><span>Archivada<small>Se oculta de la lista (activa «Ver archivadas» para verla).</small></span></label>
-        <div class="field"><span>Sesiones (${c.sessions.length})</span><div class="sessions">${sessions || '<div class="none">Sin sesiones aún</div>'}</div></div>
-        <details class="advanced"><summary>Avanzado</summary>
-          <label class="field"><span>Carpeta de trabajo</span><input type="text" name="cwd" list="cwd-options" value="${esc(short(c.cwd))}">
-            <datalist id="cwd-options"></datalist><small>Por defecto la carpeta de la empresa; puede ser una subcarpeta como repo/.</small></label>
-          <label class="field"><span>Archivo md de contexto</span><input type="text" name="mdPath" value="${esc(short(c.mdPath))}"></label>
+        <span>${T`Renovar sola al pasar el ${S.settings.renewPct}% de contexto`}<small>${T`Al final de un turno, si se supera el umbral, hace el traspaso y abre la sesión nueva sin preguntar.`}</small></span></label>
+      ${c ? `<label class="check"><input type="checkbox" name="archived" ${c.archived ? 'checked' : ''}><span>${T`Archivada`}<small>${T`Se oculta de la lista (activa «Ver archivadas» para verla).`}</small></span></label>
+        <div class="field"><span>${T`Sesiones (${c.sessions.length})`}</span><div class="sessions">${sessions || '<div class="none">${T`Sin sesiones aún`}</div>'}</div></div>
+        <details class="advanced"><summary>${T`Avanzado`}</summary>
+          <label class="field"><span>${T`Carpeta de trabajo`}</span><input type="text" name="cwd" list="cwd-options" value="${esc(short(c.cwd))}">
+            <datalist id="cwd-options"></datalist><small>${T`Por defecto la carpeta de la empresa; puede ser una subcarpeta como repo/.`}</small></label>
+          <label class="field"><span>${T`Archivo md de contexto`}</span><input type="text" name="mdPath" value="${esc(short(c.mdPath))}"></label>
           <div class="row2">
-            <label class="field"><span>Argumentos extra de claude</span><input type="text" name="extraArgs" value="${esc(c.extraArgs)}" placeholder="--effort high"></label>
-            <label class="field"><span>Ventana de contexto (tokens)</span><input type="number" name="contextLimit" value="${c.contextLimit || ''}" placeholder="automática: ${fmtK(c.runtime.limit)}"></label>
+            <label class="field"><span>${T`Argumentos extra de claude`}</span><input type="text" name="extraArgs" value="${esc(c.extraArgs)}" placeholder="--effort high"></label>
+            <label class="field"><span>${T`Ventana de contexto (tokens)`}</span><input type="number" name="contextLimit" value="${c.contextLimit || ''}" placeholder="${T`automática: ${fmtK(c.runtime.limit)}`}"></label>
           </div>
         </details>` : ''}`,
-    ok: c ? 'Guardar' : 'Crear consola',
-    danger: c ? 'Eliminar consola' : null,
+    ok: c ? T('Guardar') : T('Crear consola'),
+    danger: c ? T('Eliminar consola') : null,
     onDanger: async () => {
-      if (!confirm(`¿Eliminar la consola «${c.name}»? El md NO se borra (${short(c.mdPath)}).`)) return false;
+      if (!confirm(T`¿Eliminar la consola «${c.name}»? El md NO se borra (${short(c.mdPath)}).`)) return false;
       await api('DELETE', `/api/consoles/${c.id}`); if (S.activeId === c.id) select(null); return true;
     },
     onOk: async (f) => {
@@ -748,33 +755,34 @@ function consoleDialog(c, groupId) {
 function settingsDialog() {
   const s = S.settings;
   openDialog({
-    title: 'Ajustes generales',
+    title: T('Ajustes generales'),
     body: `
-      <label class="field"><span>Carpeta raíz de empresas</span><input type="text" name="companiesRoot" value="${esc(s.companiesRoot)}" placeholder="~/Documents/empresas">
-        <small>Cada grupo nuevo propone &lt;raíz&gt;/&lt;nombre del grupo&gt; como su carpeta.</small></label>
+      <label class="field"><span>${T('Idioma')}</span><select name="language"><option value="es" ${LANG === 'es' ? 'selected' : ''}>Español</option><option value="en" ${LANG === 'en' ? 'selected' : ''}>English</option></select></label>
+      <label class="field"><span>${T`Carpeta raíz de empresas`}</span><input type="text" name="companiesRoot" value="${esc(s.companiesRoot)}" placeholder="${LANG === 'en' ? '~/Documents/projects' : '~/Documents/empresas'}">
+        <small>${T`Cada grupo nuevo propone &lt;raíz&gt;/&lt;nombre del grupo&gt; como su carpeta.`}</small></label>
       <div class="row2">
-        <label class="field"><span>Subcarpetas de cada empresa</span><input type="text" name="companyFolders" value="${esc((s.companyFolders || []).join(', '))}" placeholder="contexto, repo, manuales, documentos">
-          <small>Separadas por coma. Se crean al crear o editar un grupo.</small></label>
-        <label class="field"><span>Subcarpeta de los md</span><input type="text" name="contextFolder" value="${esc(s.contextFolder || 'contexto')}" placeholder="contexto"></label>
+        <label class="field"><span>${T`Subcarpetas de cada empresa`}</span><input type="text" name="companyFolders" value="${esc((s.companyFolders || []).join(', '))}" placeholder="${LANG === 'en' ? 'context, repo, docs' : 'contexto, repo, manuales, documentos'}">
+          <small>${T`Separadas por coma. Se crean al crear o editar un grupo.`}</small></label>
+        <label class="field"><span>${T`Subcarpeta de los md`}</span><input type="text" name="contextFolder" value="${esc(s.contextFolder || 'contexto')}" placeholder="${LANG === 'en' ? 'context' : 'contexto'}"></label>
       </div>
-      <label class="field"><span>Argumentos de claude para todas las consolas</span><input type="text" name="defaultArgs" value="${esc(s.defaultArgs)}" placeholder="--effort high">
-        <small>Se agregan a cada sesión (además de los argumentos propios de la consola).</small></label>
+      <label class="field"><span>${T`Argumentos de claude para todas las consolas`}</span><input type="text" name="defaultArgs" value="${esc(s.defaultArgs)}" placeholder="--effort high">
+        <small>${T`Se agregan a cada sesión (además de los argumentos propios de la consola).`}</small></label>
       <label class="check"><input type="checkbox" name="skipPermissions" ${s.skipPermissions ? 'checked' : ''}>
-        <span>Trabajar sin pedir permisos<small>Abre Claude con <code>--dangerously-skip-permissions</code> y marca la carpeta como de confianza: ejecuta comandos y edita archivos sin preguntarte. Actívalo solo si confías en lo que hay en esas carpetas. Aplica la próxima vez que se abra cada consola.</small></span></label>
+        <span>${T`Trabajar sin pedir permisos`}<small>${T`Abre Claude con <code>--dangerously-skip-permissions</code> y marca la carpeta como de confianza: ejecuta comandos y edita archivos sin preguntarte. Actívalo solo si confías en lo que hay en esas carpetas. Aplica la próxima vez que se abra cada consola.`}</small></span></label>
       <div class="row2">
-        <label class="field"><span>Aviso (amarillo) desde %</span><input type="number" name="warnPct" value="${s.warnPct}"></label>
-        <label class="field"><span>Renovar (rojo) desde %</span><input type="number" name="renewPct" value="${s.renewPct}"></label>
+        <label class="field"><span>${T`Aviso (amarillo) desde %`}</span><input type="number" name="warnPct" value="${s.warnPct}"></label>
+        <label class="field"><span>${T`Renovar (rojo) desde %`}</span><input type="number" name="renewPct" value="${s.renewPct}"></label>
       </div>`,
-    danger: 'Apagar plataforma',
+    danger: T('Apagar plataforma'),
     onDanger: async () => {
       const running = S.consoles.filter((c) => c.runtime.status === 'running').length;
-      if (!confirm(running ? `Hay ${running} consola(s) corriendo: se cerrarán y luego podrás reanudarlas. ¿Apagar?` : '¿Apagar la plataforma?')) return false;
+      if (!confirm(running ? T`Hay ${running} consola(s) corriendo: se cerrarán y luego podrás reanudarlas. ¿Apagar?` : T('¿Apagar la plataforma?'))) return false;
       S.off = true; await api('POST', '/api/shutdown');
       try { window.webkit?.messageHandlers?.consolas?.postMessage('shutdown'); } catch {}
-      document.body.innerHTML = '<div style="display:grid;place-items:center;height:100vh;color:#8b90a0;font:15px -apple-system,sans-serif;text-align:center">Plataforma apagada.<br><br>Ábrela de nuevo desde la app «Consolas de Claude».</div>';
+      document.body.innerHTML = '<div style="display:grid;place-items:center;height:100vh;color:#8b90a0;font:15px -apple-system,sans-serif;text-align:center">' + T('Plataforma apagada.') + '<br><br>' + T('Ábrela de nuevo desde la app «Consolas de Claude» o con npm start.') + '</div>';
       return true;
     },
-    onOk: async (f) => api('PUT', '/api/settings', { companiesRoot: f.get('companiesRoot').trim() || '~/Documents/empresas',
+    onOk: async (f) => api('PUT', '/api/settings', { language: f.get('language'), companiesRoot: f.get('companiesRoot').trim() || s.companiesRoot,
       companyFolders: f.get('companyFolders'), contextFolder: f.get('contextFolder').trim().replace(/^\/+|\/+$/g, '') || 'contexto', defaultArgs: f.get('defaultArgs').trim(), skipPermissions: !!f.get('skipPermissions'),
       warnPct: Number(f.get('warnPct')) || 70, renewPct: Number(f.get('renewPct')) || 85 }),
   });
@@ -787,14 +795,12 @@ $('#btn-settings').onclick = settingsDialog;
 async function rulesDialog() {
   const j = await api('GET', '/api/rules').catch((e) => { toast(e.message, true); return null; });
   if (!j) return;
-  const running = S.consoles.filter((c) => c.runtime.status === 'running').length;
   openDialog({
-    title: 'Reglas generales',
-    body: `<p class="dim" style="margin:0 0 10px">Claude las sigue <b>siempre</b>, en todas las consolas de todos los grupos, por encima del md de contexto y del repo.
-        Se aplican al iniciar, reanudar o renovar cada consola${running ? ` (las ${running} abiertas las toman la próxima vez que se reanuden)` : ''}.</p>
+    title: T('Reglas generales'),
+    body: `<p class="dim" style="margin:0 0 10px">${T('Claude las sigue <b>siempre</b>, en todas las consolas de todos los grupos, por encima del md de contexto y del repo. Se aplican al iniciar, reanudar o renovar cada consola.')}</p>
       <textarea name="rules" class="rules-text" spellcheck="false">${esc(j.text)}</textarea>
-      <small class="dim">Archivo: ${esc(short(j.path))}</small>`,
-    onOk: async (f) => { await api('PUT', '/api/rules', { text: f.get('rules') }); toast('Reglas guardadas'); },
+      <small class="dim">${T`Archivo: ${esc(short(j.path))}`}</small>`,
+    onOk: async (f) => { await api('PUT', '/api/rules', { text: f.get('rules') }); toast(T('Reglas guardadas')); },
   });
   $('#dlg').classList.add('wide');
   $('#dlg').addEventListener('close', () => $('#dlg').classList.remove('wide'), { once: true });

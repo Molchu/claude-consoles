@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import crypto from 'node:crypto';
-import { execSync, spawn } from 'node:child_process';
+import { execFileSync, execSync, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { WebSocketServer } from 'ws';
@@ -39,6 +39,13 @@ function findClaude() {
   return 'claude';
 }
 const CLAUDE_BIN = findClaude();
+// El hook Interrupt (Esc corta el turno) existe desde Claude Code 2.1.335.
+const HAS_INTERRUPT = (() => {
+  try {
+    const [a, b, c] = execFileSync(CLAUDE_BIN, ['--version'], { encoding: 'utf8', timeout: 10_000, stdio: ['ignore', 'pipe', 'ignore'] }).match(/(\d+)\.(\d+)\.(\d+)/).slice(1).map(Number);
+    return a !== 2 ? a > 2 : b !== 1 ? b > 1 : c >= 335;
+  } catch { return false; }
+})();
 
 // Modelo que usa Claude Code cuando no se indica otro (settings del usuario).
 // Se relee cuando cambia el archivo: `/model` dentro de una consola guarda un predeterminado nuevo.
@@ -81,21 +88,25 @@ function discoverModels() {
   });
 }
 const nice = (id) => id.replace(/^claude-/, '').replace(/^(\w)/, (c) => c.toUpperCase()).replace(/-(\d+)-(\d+)$/, ' $1.$2').replace(/-(\d+)$/, ' $1');
-const MODELS = [
-  { id: 'fable', label: 'Fable (última versión) — el más capaz', group: 'Siempre la versión más nueva' },
-  { id: 'opus', label: 'Opus (última versión)', group: 'Siempre la versión más nueva' },
-  { id: 'sonnet', label: 'Sonnet (última versión) — rápido y equilibrado', group: 'Siempre la versión más nueva' },
-  { id: 'haiku', label: 'Haiku (última versión) — el más rápido y económico', group: 'Siempre la versión más nueva' },
-  ...discoverModels().map((id) => ({ id, label: `${nice(id)}  ·  ${id}`, group: 'Versión concreta' })),
-];
-
-const modelList = () => [
-  { id: '', label: `Por defecto${defaultModel() ? ` (${nice(defaultModel())})` : ''}`, group: 'Recomendado' }, ...MODELS];
+const DISCOVERED = discoverModels();
+const modelList = () => {
+  const newest = L('Siempre la versión más nueva', 'Always the newest version');
+  return [
+    { id: '', label: `${L('Por defecto', 'Default')}${defaultModel() ? ` (${nice(defaultModel())})` : ''}`, group: L('Recomendado', 'Recommended') },
+    { id: 'fable', label: L('Fable (última versión) — el más capaz', 'Fable (latest) — most capable'), group: newest },
+    { id: 'opus', label: L('Opus (última versión)', 'Opus (latest)'), group: newest },
+    { id: 'sonnet', label: L('Sonnet (última versión) — rápido y equilibrado', 'Sonnet (latest) — fast and balanced'), group: newest },
+    { id: 'haiku', label: L('Haiku (última versión) — el más rápido y económico', 'Haiku (latest) — fastest and cheapest'), group: newest },
+    ...DISCOVERED.map((id) => ({ id, label: `${nice(id)}  ·  ${id}`, group: L('Versión concreta', 'Specific version') })),
+  ];
+};
 
 // ---------------------------------------------------------------- estado
+// language: '' hasta que se abre la interfaz por primera vez, que propone el idioma del navegador.
+const ENGLISH_DEFAULTS = { companiesRoot: '~/Documents/projects', companyFolders: ['context', 'repo', 'docs'], contextFolder: 'context' };
 const DEFAULT_STATE = {
   // skipPermissions: abrir Claude sin pedir permisos. Apagado por defecto; se activa en Ajustes.
-  settings: { defaultArgs: '', skipPermissions: false, warnPct: 70, renewPct: 85, companiesRoot: '~/Documents/empresas',
+  settings: { language: '', defaultArgs: '', skipPermissions: false, warnPct: 70, renewPct: 85, companiesRoot: '~/Documents/empresas',
     companyFolders: ['contexto', 'repo', 'manuales', 'documentos'], contextFolder: 'contexto' },
   groups: [],
   consoles: [],
@@ -105,13 +116,16 @@ let state = loadState();
 function loadState() {
   try {
     const s = JSON.parse(fs.readFileSync(STATE_FILE, 'utf8'));
-    // Las instalaciones anteriores a este ajuste siempre corrían sin pedir permisos: conservarlo.
-    s.settings = { ...DEFAULT_STATE.settings, skipPermissions: true, ...(s.settings || {}) };
+    // Las instalaciones anteriores a estos ajustes corrían en español y sin pedir permisos: conservarlo.
+    s.settings = { ...DEFAULT_STATE.settings, skipPermissions: true, language: 'es', ...(s.settings || {}) };
     delete s.settings.contextLimit;
     s.groups ||= []; s.consoles ||= [];
     return s;
   } catch { return structuredClone(DEFAULT_STATE); }
 }
+// Texto según el idioma elegido.
+const L = (es, en) => (state.settings.language === 'en' ? en : es);
+const LOC = () => L('es-CO', 'en-US');
 let saveTimer = null;
 function saveState() {
   clearTimeout(saveTimer);
@@ -135,7 +149,7 @@ const consoleById = (id) => state.consoles.find((c) => c.id === id);
 const rt = new Map();
 function R(id) {
   if (!rt.has(id)) rt.set(id, { pty: null, buffer: '', status: 'stopped', busy: false,
-    turnStartedAt: 0, ctx: null, model: null, renew: null, watching: null, mdMtime: 0, lastAt: 0 });
+    turnStartedAt: 0, compactedAt: 0, waiting: null, ctx: null, model: null, renew: null, watching: null, mdMtime: 0, lastAt: 0 });
   return rt.get(id);
 }
 
@@ -146,7 +160,8 @@ function mdMtime(c) {
 function mdTemplate(c) {
   const g = group(c.groupId);
   const hoy = new Date().toISOString().slice(0, 10);
-  return `# ${c.name}${g ? ` — ${g.name}` : ''}
+  const title = `# ${c.name}${g ? ` — ${g.name}` : ''}`;
+  return L(`${title}
 
 > Archivo de contexto vivo de esta consola. Claude lo actualiza en cada avance para que
 > cualquier sesión nueva pueda retomar sin memoria previa.
@@ -165,7 +180,26 @@ _(nada aún)_
 
 ## Bitácora
 - ${hoy} — Consola creada.
-`;
+`, `${title}
+
+> Living context file for this console. Claude updates it as work progresses so that
+> any new session can pick up without prior memory.
+
+## Goal
+${c.objective || '_(to be defined)_'}
+
+## Current state
+_(nothing yet)_
+
+## Decisions and findings
+
+## To do
+
+## Next step
+
+## Log
+- ${hoy} — Console created.
+`);
 }
 
 function ensureMd(c) {
@@ -204,18 +238,50 @@ Edítalas a tu gusto: esto es solo un punto de partida.
 3. No escribas contraseñas, tokens ni claves en el md de contexto ni en los commits.
 4. Si algo no está claro o choca con estas reglas, detente y pregunta.
 `;
-const rulesPath = () => path.join(expand(state.settings.companiesRoot || '~/Documents/empresas'), 'REGLAS_GENERALES.md');
+const RULES_SEED_EN = `# General rules — all consoles
+
+Claude always follows these rules, in every group, above anything in the context file or the repo.
+Edit them as you like: this is only a starting point.
+
+1. Code changes go to the repository. Do not edit code directly on a server.
+2. Before deleting or changing real data, say what will change and how many records it affects, and ask for confirmation.
+3. Do not write passwords, tokens or keys in the context file or in commits.
+4. If something is unclear or conflicts with these rules, stop and ask.
+`;
+// Si ya hay un archivo de reglas (en cualquier idioma) se sigue usando ese.
+function rulesPath() {
+  const root = expand(state.settings.companiesRoot);
+  const names = L(['REGLAS_GENERALES.md', 'GENERAL_RULES.md'], ['GENERAL_RULES.md', 'REGLAS_GENERALES.md']).map((n) => path.join(root, n));
+  return names.find((f) => fs.existsSync(f)) || names[0];
+}
 function readRules() {
   const f = rulesPath();
   try { return fs.readFileSync(f, 'utf8'); } catch {}
-  try { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, RULES_SEED); } catch {}
-  return RULES_SEED;
+  const seed = L(RULES_SEED, RULES_SEED_EN);
+  try { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, seed); } catch {}
+  return seed;
 }
 
 // ---------------------------------------------------------------- claude
 function protocolPrompt(c) {
   const g = group(c.groupId);
   const md = expand(c.mdPath);
+  const folders = [...new Set([state.settings.contextFolder || 'context', ...(state.settings.companyFolders || [])])].map((f) => `${f}/`).join(', ');
+  if (state.settings.language === 'en') {
+    const rules = readRules().trim();
+    return [
+      `You are in the console “${c.name}”${g ? ` of the group “${g.name}”` : ''}, managed by “Consolas de Claude”.`,
+      `Its living context file is: ${md}`,
+      ...(g?.cwd ? [`Group folder: ${expand(g.cwd)}. Keep it organized in its subfolders: ${folders} (context files go in ${state.settings.contextFolder || 'context'}/). Do not leave loose files in the root when a subfolder fits.`] : []),
+      'Rules for the context file:',
+      '1. When the session starts, read it in full before acting.',
+      '2. Update it after each significant step, not at the end: Current state, Decisions and findings, To do, Next step, and a dated line in Log.',
+      '3. It must be self-sufficient: a new session with no memory has to be able to continue from this file alone (paths, commands, IDs, what was tried and what failed).',
+      '4. Condense rather than delete relevant history; keep it readable (under ~400 lines).',
+      '5. If a turn made no progress, one line in Log is enough.',
+      ...(rules ? ['', `MANDATORY GENERAL RULES (file ${rulesPath()}). Always follow them, above the context file, the repo or earlier habits. If a task conflicts with them, stop and ask:`, rules] : []),
+    ].join('\n');
+  }
   return [
     `Estás en la consola «${c.name}»${g ? ` del grupo «${g.name}»` : ''}, gestionada por «Consolas de Claude».`,
     `Su archivo de contexto vivo es: ${md}`,
@@ -236,13 +302,20 @@ function protocolPrompt(c) {
   ].join('\n');
 }
 
-function hookSettings() {
+// Regla de permiso para una ruta absoluta. Con caracteres que la regla interpretaría de otra forma, no se crea.
+const fileRule = (tool, p) => (/[*?\[\](){}!\\,]/.test(p) ? [] : [`${tool}(/${p})`]);
+function hookSettings(c) {
+  const md = path.resolve(expand(c.mdPath));
   const cmd = (ev) => `"${process.execPath}" "${HOOK_SCRIPT}" ${ev}`;
   const h = (ev, timeout = 15) => [{ hooks: [{ type: 'command', command: cmd(ev), timeout }] }];
   return JSON.stringify({ hooks: {
     SessionStart: h('SessionStart'), UserPromptSubmit: h('UserPromptSubmit'), Stop: h('Stop'),
     PostModelSwitch: h('PostModelSwitch'),
-  } });
+    PermissionRequest: h('PermissionRequest'), Notification: h('Notification'), PreCompact: h('PreCompact'),
+    ...(HAS_INTERRUPT ? { Interrupt: h('Interrupt') } : {}),
+  },
+  // Claude puede leer y actualizar el md de esta consola sin preguntar cada turno; nada más.
+  permissions: { allow: [...fileRule('Read', md), ...fileRule('Edit', md)] } });
 }
 
 function splitArgs(s) {
@@ -270,7 +343,7 @@ function trustFolder(dir) {
     const tmp = `${f}.consolas-${process.pid}.tmp`;
     fs.writeFileSync(tmp, JSON.stringify(j, null, 2), { mode: 0o600 });
     fs.renameSync(tmp, f);
-    console.log(`[${new Date().toLocaleTimeString('es-CO')}] carpeta marcada de confianza: ${dir}`);
+    console.log(`[${new Date().toLocaleTimeString()}] carpeta marcada de confianza: ${dir}`);
   } catch (e) { console.log('no se pudo marcar la carpeta de confianza:', e.message); }
 }
 
@@ -301,7 +374,7 @@ function startConsole(c, { mode = 'auto', prompt = null, cols = 120, rows = 34 }
   args.push('--add-dir', path.dirname(expand(c.mdPath)));
   if (g?.cwd && path.resolve(expand(g.cwd)) !== path.resolve(cwd)) args.push('--add-dir', expand(g.cwd));
   args.push('--append-system-prompt', protocolPrompt(c));
-  args.push('--settings', hookSettings());
+  args.push('--settings', hookSettings(c));
   if (c.model) args.push('--model', c.model);
   // Al reanudar sin --model Claude conserva el modelo de la sesión (lo da el transcript); si no, el elegido.
   r.model = null;
@@ -312,7 +385,7 @@ function startConsole(c, { mode = 'auto', prompt = null, cols = 120, rows = 34 }
   args.push(...extra.filter((a) => a !== SKIP));
   if (prompt) args.push(prompt);
 
-  const banner = `\r\n\x1b[38;5;141m── ${resume ? 'Reanudando' : 'Nueva'} sesión ${c.currentSessionId.slice(0, 8)} · ${new Date().toLocaleString('es-CO')} ──\x1b[0m\r\n`;
+  const banner = `\r\n\x1b[38;5;141m── ${resume ? L('Reanudando sesión', 'Resuming session') : L('Nueva sesión', 'New session')} ${c.currentSessionId.slice(0, 8)} · ${new Date().toLocaleString(LOC())} ──\x1b[0m\r\n`;
   appendBuffer(c.id, banner);
 
   let p;
@@ -323,20 +396,20 @@ function startConsole(c, { mode = 'auto', prompt = null, cols = 120, rows = 34 }
         CONSOLAS_ID: c.id, CONSOLAS_TOKEN: TOKEN, CONSOLAS_PORT: String(PORT) },
     });
   } catch (e) {
-    appendBuffer(c.id, `\r\n\x1b[31mNo se pudo iniciar claude (${CLAUDE_BIN}): ${e.message}\x1b[0m\r\n`);
+    appendBuffer(c.id, `\r\n\x1b[31m${L('No se pudo iniciar claude', 'Could not start claude')} (${CLAUDE_BIN}): ${e.message}\x1b[0m\r\n`);
     return;
   }
-  r.pty = p; r.status = 'running'; r.busy = !!prompt; r.turnStartedAt = prompt ? Date.now() : 0; r.lastAt = Date.now();
+  r.pty = p; r.waiting = null; r.compactedAt = 0; r.status = 'running'; r.busy = !!prompt; r.turnStartedAt = prompt ? Date.now() : 0; r.lastAt = Date.now();
   c.lastStartedAt = now();
   saveState();
   p.onData((d) => appendBuffer(c.id, d));
   p.onExit(({ exitCode }) => {
     if (r.pty !== p) return;
-    r.pty = null; r.status = 'stopped'; r.busy = false; r.lastAt = Date.now();
+    r.pty = null; r.status = 'stopped'; r.busy = false; r.waiting = null; r.lastAt = Date.now();
     const s = c.sessions.find((x) => x.id === c.currentSessionId);
     if (s && !s.endedAt) s.endedAt = now();
     r.model = null; measureContext(c); // al reanudar, Claude vuelve al modelo del último mensaje
-    appendBuffer(c.id, `\r\n\x1b[38;5;244m── claude terminó (código ${exitCode}) ──\x1b[0m\r\n`);
+    appendBuffer(c.id, `\r\n\x1b[38;5;244m── ${L('claude terminó (código', 'claude exited (code')} ${exitCode}) ──\x1b[0m\r\n`);
     saveState();
     pushConsole(c.id);
     if (r.renew?.phase === 'restarting') finishRenew(c);
@@ -367,11 +440,16 @@ function appendBuffer(id, data) {
 }
 
 // ---------------------------------------------------------------- renovación
-const HANDOFF = (md) => `[Consolas] Vamos a renovar esta sesión porque el contexto está muy lleno. `
+const HANDOFF = (md) => L(`[Consolas] Vamos a renovar esta sesión porque el contexto está muy lleno. `
   + `Actualiza AHORA ${md} como traspaso completo: estado exacto, decisiones, pendientes, `
-  + `comandos/rutas/IDs necesarios y el próximo paso concreto. No hagas nada más; cuando termines responde solo "Traspaso listo".`;
-const RESUME_PROMPT = (c) => `Sesión renovada de la consola «${c.name}». Lee completo ${expand(c.mdPath)} `
-  + `y retoma desde «Próximo paso». Resume en 3 líneas dónde quedamos antes de seguir.`;
+  + `comandos/rutas/IDs necesarios y el próximo paso concreto. No hagas nada más; cuando termines responde solo "Traspaso listo".`,
+  `[Consolas] We are renewing this session because the context is almost full. `
+  + `Update ${md} NOW as a complete handoff: exact state, decisions, to-dos, `
+  + `the commands/paths/IDs needed and the concrete next step. Do nothing else; when you finish, reply only "Handoff ready".`);
+const RESUME_PROMPT = (c) => L(`Sesión renovada de la consola «${c.name}». Lee completo ${expand(c.mdPath)} `
+  + `y retoma desde «Próximo paso». Resume en 3 líneas dónde quedamos antes de seguir.`,
+  `Renewed session of the console “${c.name}”. Read ${expand(c.mdPath)} in full `
+  + `and continue from “Next step”. Summarize where we left off in 3 lines before going on.`);
 
 function requestRenew(c, { force = false } = {}) {
   const r = R(c.id);
@@ -422,21 +500,53 @@ function handleHook(ev, consoleId, payload) {
         c.sessions.push({ id: payload.session_id, startedAt: now(), endedAt: null, reason: payload.source || 'nueva' });
     }
     saveState(); pushConsole(c.id);
+    // Tras compactar, lo que no quedó en el md solo está en el resumen: pasarlo al archivo ya.
+    if (payload?.source === 'compact' && c.enforceMd !== false) {
+      if (r.busy) r.compactedAt = Date.now();
+      return { hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: L(
+        `La conversación se acaba de compactar. Antes de seguir, lee ${expand(c.mdPath)} y agrega lo que esté en el resumen y falte en el archivo: estado, decisiones, pendientes, rutas, comandos e IDs. Después continúa con la tarea.`,
+        `The conversation was just compacted. Before continuing, read ${expand(c.mdPath)} and add whatever is in the summary but missing from the file: state, decisions, to-dos, paths, commands and IDs. Then carry on with the task.`) } };
+    }
+    return {};
+  }
+  // Claude está detenido esperando una respuesta en la terminal. PermissionRequest avisa al instante;
+  // Notification cubre lo que aquel no informa y los permisos que siguen en cola.
+  if (ev === 'PermissionRequest' || ev === 'Notification') {
+    const type = payload?.notification_type;
+    if (ev === 'Notification' && !['permission_prompt', 'elicitation_dialog', 'elicitation_url_dialog'].includes(type)) return {};
+    if (ev === 'Notification' && r.waiting) return {};
+    const question = payload?.tool_name === 'AskUserQuestion' || /^elicitation/.test(type || '');
+    r.waiting = { kind: question ? 'question' : 'permission', tool: question ? '' : String(payload?.tool_name || ''), at: Date.now() };
+    pushConsole(c.id);
+    return {};
+  }
+  if (ev === 'PreCompact') {
+    if (c.enforceMd === false) return {};
+    return { text: L(
+      `Conserva en el resumen, con detalle, todo lo que aún no esté escrito en ${expand(c.mdPath)}: estado exacto, decisiones, pendientes, próximo paso, rutas, comandos e IDs.`,
+      `Keep in the summary, in detail, everything not yet written to ${expand(c.mdPath)}: exact state, decisions, to-dos, next step, paths, commands and IDs.`) };
+  }
+  if (ev === 'Interrupt') {
+    r.busy = false; r.waiting = null; r.lastAt = Date.now();
+    pushConsole(c.id);
     return {};
   }
   if (ev === 'UserPromptSubmit') {
-    r.busy = true; r.turnStartedAt = Date.now(); r.lastAt = Date.now();
+    r.waiting = null; r.compactedAt = 0; r.busy = true; r.turnStartedAt = Date.now(); r.lastAt = Date.now();
     pushConsole(c.id);
     return {};
   }
   if (ev === 'Stop') {
     const mt = mdMtime(c);
-    const stale = r.turnStartedAt && mt < r.turnStartedAt;
+    r.waiting = null;
+    const stale = r.turnStartedAt && mt < Math.max(r.turnStartedAt, r.compactedAt);
     if (c.enforceMd !== false && stale && !payload?.stop_hook_active) {
-      console.log(`[${new Date().toLocaleTimeString('es-CO')}] «${c.name}»: turno sin actualizar el md → se le pide actualizarlo`);
-      return { decision: 'block', reason:
+      console.log(`[${new Date().toLocaleTimeString()}] «${c.name}»: turno sin actualizar el md → se le pide actualizarlo`);
+      return { decision: 'block', reason: L(
         `Antes de terminar, actualiza el archivo de contexto ${expand(c.mdPath)} con lo avanzado en este turno `
-        + '(Estado actual / Pendientes / Próximo paso y una línea en Bitácora). Si no hubo avance, agrega solo la línea de Bitácora.' };
+        + '(Estado actual / Pendientes / Próximo paso y una línea en Bitácora). Si no hubo avance, agrega solo la línea de Bitácora.',
+        `Before finishing, update the context file ${expand(c.mdPath)} with this turn's progress `
+        + '(Current state / To do / Next step and one line in Log). If there was no progress, add only the Log line.') };
     }
     r.busy = false; r.lastAt = Date.now();
     measureContext(c);
@@ -527,7 +637,7 @@ setInterval(() => {
 function view(c) {
   const r = R(c.id);
   return { ...c, mdPathAbs: expand(c.mdPath), runtime: {
-    status: r.status, busy: r.busy, ctx: r.ctx, model: modelOf(c), limit: limitOf(c), pct: pct(c),
+    status: r.status, busy: r.busy, waiting: r.waiting, ctx: r.ctx, model: modelOf(c), limit: limitOf(c), pct: pct(c),
     renew: r.renew ? r.renew.phase : null, mdMtime: r.mdMtime || mdMtime(c),
     turnStartedAt: r.turnStartedAt, lastAt: r.lastAt,
   } };
@@ -570,7 +680,7 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://${HOST}:${PORT}`);
   const p = url.pathname;
   try {
-    if (!ALLOWED_HOSTS.has(req.headers.host)) return json(res, 403, { error: 'host no permitido' });
+    if (!ALLOWED_HOSTS.has(req.headers.host)) return json(res, 403, { error: L('host no permitido', 'host not allowed') });
     // Hooks de Claude: sin Origin, autenticados con el token del proceso.
     if (p === '/api/hook' && req.method === 'POST') {
       if (req.headers['x-consolas-token'] !== TOKEN) return json(res, 403, {});
@@ -580,7 +690,7 @@ const server = http.createServer(async (req, res) => {
     if (p.startsWith('/api/')) {
       // Evita que una página web cualquiera maneje las consolas locales.
       const origin = req.headers.origin;
-      if (req.method !== 'GET' && (!origin || !ALLOWED_ORIGINS.has(origin))) return json(res, 403, { error: 'origen no permitido' });
+      if (req.method !== 'GET' && (!origin || !ALLOWED_ORIGINS.has(origin))) return json(res, 403, { error: L('origen no permitido', 'origin not allowed') });
       return api(req, res, url);
     }
     const PUBLIC = path.join(ROOT, 'public');
@@ -644,7 +754,7 @@ async function api(req, res, url) {
     const it = seg[1] === 'groups' ? group(seg[2]) : consoleById(seg[2]);
     if (!it) return json(res, 404, {});
     const target = seg[1] === 'groups' ? expand(it.cwd) : (b.what === 'md' ? expand(it.mdPath) : expand(it.cwd));
-    if (!target || !fs.existsSync(target)) return json(res, 404, { error: 'No existe: ' + target });
+    if (!target || !fs.existsSync(target)) return json(res, 404, { error: L('No existe: ', 'Not found: ') + target });
     const opener = spawn(process.platform === 'darwin' ? '/usr/bin/open' : 'xdg-open', [target], { detached: true, stdio: 'ignore' });
     opener.on('error', (e) => console.log('no se pudo abrir la carpeta:', e.message));
     opener.unref();
@@ -664,15 +774,18 @@ async function api(req, res, url) {
   if (p === '/api/settings' && m === 'PUT') {
     const b = await readBody(req);
     if (typeof b.companyFolders === 'string') b.companyFolders = b.companyFolders.split(',').map((x) => x.trim().replace(/^\/+|\/+$/g, '')).filter(Boolean);
-    state.settings = { ...state.settings, ...pick(b, ['defaultArgs', 'skipPermissions', 'warnPct', 'renewPct', 'companiesRoot', 'companyFolders', 'contextFolder']) };
+    if ('language' in b && !['es', 'en'].includes(b.language)) delete b.language;
+    // Primera vez en inglés: carpetas con nombres en inglés, si nadie las cambió ni las usa.
+    if (b.language === 'en' && !state.settings.language && !state.groups.length) Object.assign(state.settings, ENGLISH_DEFAULTS);
+    state.settings = { ...state.settings, ...pick(b, ['language', 'defaultArgs', 'skipPermissions', 'warnPct', 'renewPct', 'companiesRoot', 'companyFolders', 'contextFolder']) };
     saveState(); broadcast(snapshot()); return json(res, 200, state.settings);
   }
 
   if (seg[1] === 'groups') {
     if (m === 'POST' && seg.length === 2) {
       const b = await readBody(req);
-      if (!b.name?.trim()) return json(res, 400, { error: 'El grupo necesita nombre' });
-      if (!b.cwd?.trim()) return json(res, 400, { error: 'El grupo necesita su carpeta de empresa' });
+      if (!b.name?.trim()) return json(res, 400, { error: L('El grupo necesita nombre', 'The group needs a name') });
+      if (!b.cwd?.trim()) return json(res, 400, { error: L('El grupo necesita su carpeta de empresa', 'The group needs a folder') });
       b.cwd = companyDir(b.cwd);
       scaffoldCompany(b.cwd);
       const g = { id: uid(), name: b.name.trim(), color: b.color || '#8b5cf6', cwd: b.cwd.trim(),
@@ -680,17 +793,17 @@ async function api(req, res, url) {
       state.groups.push(g); saveState(); broadcast(snapshot()); return json(res, 200, g);
     }
     const g = group(seg[2]);
-    if (!g) return json(res, 404, { error: 'grupo no existe' });
+    if (!g) return json(res, 404, { error: L('grupo no existe', 'group not found') });
     if (m === 'PUT') {
       const b = pick(await readBody(req), ['name', 'color', 'cwd', 'notesDir', 'collapsed']);
-      if ('cwd' in b && !b.cwd?.trim()) return json(res, 400, { error: 'El grupo necesita su carpeta de empresa' });
+      if ('cwd' in b && !b.cwd?.trim()) return json(res, 400, { error: L('El grupo necesita su carpeta de empresa', 'The group needs a folder') });
       if (b.cwd) { b.cwd = companyDir(b.cwd); scaffoldCompany(b.cwd); }
       Object.assign(g, b);
       saveState(); broadcast(snapshot()); return json(res, 200, g);
     }
     if (m === 'DELETE') {
       if (state.consoles.some((c) => c.groupId === g.id && !c.archived))
-        return json(res, 400, { error: 'El grupo tiene consolas: muévelas o archívalas primero' });
+        return json(res, 400, { error: L('El grupo tiene consolas: muévelas o archívalas primero', 'The group has consoles: move or archive them first') });
       state.groups = state.groups.filter((x) => x.id !== g.id);
       saveState(); broadcast(snapshot()); return json(res, 200, {});
     }
@@ -700,8 +813,8 @@ async function api(req, res, url) {
     if (m === 'POST' && seg.length === 2) {
       const b = await readBody(req);
       const g = group(b.groupId);
-      if (!g) return json(res, 400, { error: 'Elige un grupo' });
-      if (!b.name?.trim()) return json(res, 400, { error: 'La consola necesita nombre' });
+      if (!g) return json(res, 400, { error: L('Elige un grupo', 'Choose a group') });
+      if (!b.name?.trim()) return json(res, 400, { error: L('La consola necesita nombre', 'The console needs a name') });
       const name = b.name.trim();
       const notesDir = expand(g.notesDir) || (g.cwd ? path.join(expand(g.cwd), state.settings.contextFolder || 'contexto') : path.join(NOTES_DIR, slug(g.name)));
       const mdPath = b.mdPath?.trim() || uniqueMdPath(notesDir, name);
@@ -715,11 +828,11 @@ async function api(req, res, url) {
       return json(res, 200, view(c));
     }
     const c = consoleById(seg[2]);
-    if (!c) return json(res, 404, { error: 'consola no existe' });
+    if (!c) return json(res, 404, { error: L('consola no existe', 'console not found') });
     const action = seg[3];
     if (!action && m === 'PUT') {
       const b = pick(await readBody(req), ['name', 'groupId', 'cwd', 'mdPath', 'extraArgs', 'model', 'enforceMd', 'autoRenew', 'contextLimit', 'archived', 'objective']);
-      if (b.groupId && !group(b.groupId)) return json(res, 400, { error: 'grupo no existe' });
+      if (b.groupId && !group(b.groupId)) return json(res, 400, { error: L('grupo no existe', 'group not found') });
       // Si cambia el nombre y el md es el automático (se llama como la consola), renombrarlo.
       if (b.name && b.name.trim() !== c.name && !b.mdPath) {
         const cur = expand(c.mdPath);
@@ -763,7 +876,7 @@ async function api(req, res, url) {
       }
     }
   }
-  return json(res, 404, { error: 'ruta no existe' });
+  return json(res, 404, { error: L('ruta no existe', 'route not found') });
 }
 // Un nombre suelto («Acme») es una carpeta dentro de la raíz de empresas.
 function companyDir(input) {
@@ -817,6 +930,8 @@ wss.on('connection', (ws) => {
       if (!ws.subs.has(msg.id)) { ws.subs.add(msg.id); send(ws, { type: 'replay', id: msg.id, data: r.buffer }); }
     } else if (msg.type === 'input' && r?.pty) {
       r.pty.write(msg.data);
+      // Enter, un número o Esc responden el permiso pendiente (las flechas solo mueven la selección).
+      if (r.waiting && /^(?:[\r\n1-9]|\x1b)$/.test(msg.data)) { r.waiting = null; r.lastAt = Date.now(); pushConsole(msg.id); }
     } else if (msg.type === 'resize' && r?.pty && msg.cols > 10 && msg.rows > 5) {
       try { r.pty.resize(msg.cols, msg.rows); } catch {}
     } else if (msg.type === 'redraw' && r?.pty) {
@@ -837,7 +952,7 @@ for (const c of state.consoles) {
     const f = path.join(BUF_DIR, c.id + '.log');
     if (fs.existsSync(f)) {
       R(c.id).buffer = fs.readFileSync(f, 'utf8')
-        + '\r\n\x1b[38;5;244m── plataforma reiniciada: pulsa Reanudar para seguir con esta sesión ──\x1b[0m\r\n';
+        + '\r\n\x1b[38;5;244m── ' + L('plataforma reiniciada: pulsa Reanudar para seguir con esta sesión', 'restarted: press Resume to continue this session') + ' ──\x1b[0m\r\n';
       fs.unlinkSync(f);
     }
   } catch {}
