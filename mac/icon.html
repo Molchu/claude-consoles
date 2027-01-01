@@ -1,0 +1,47 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+html,body{margin:0;width:1024px;height:1024px;background:transparent}
+svg{display:block}
+</style></head><body>
+<svg width="1024" height="1024" viewBox="0 0 1024 1024" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0.35" y2="1">
+      <stop offset="0" stop-color="#8f6bff"/><stop offset="0.55" stop-color="#5b36f0"/><stop offset="1" stop-color="#3a1fb8"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.3" cy="0.12" r="0.8">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.35"/><stop offset="0.6" stop-color="#ffffff" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="card" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1d1f2a"/><stop offset="1" stop-color="#11121a"/>
+    </linearGradient>
+    <linearGradient id="cur" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#ff9a3d"/><stop offset="1" stop-color="#ff6a3d"/>
+    </linearGradient>
+    <filter id="sh" x="-20%" y="-20%" width="140%" height="150%">
+      <feDropShadow dx="0" dy="18" stdDeviation="22" flood-color="#12063d" flood-opacity="0.55"/>
+    </filter>
+    <filter id="iconsh" x="-10%" y="-10%" width="120%" height="125%">
+      <feDropShadow dx="0" dy="10" stdDeviation="14" flood-color="#000" flood-opacity="0.28"/>
+    </filter>
+  </defs>
+  <!-- base macOS: 824px con esquinas ~185 -->
+  <g filter="url(#iconsh)">
+    <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#bg)"/>
+    <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#glow)"/>
+    <rect x="101.5" y="101.5" width="821" height="821" rx="184.5" fill="none" stroke="#fff" stroke-opacity="0.18" stroke-width="3"/>
+  </g>
+  <!-- consolas apiladas (organizadas) -->
+  <g filter="url(#sh)">
+    <rect x="300" y="236" width="470" height="330" rx="44" fill="#ffffff" fill-opacity="0.22"/>
+    <rect x="262" y="296" width="510" height="360" rx="48" fill="#ffffff" fill-opacity="0.34"/>
+    <rect x="222" y="360" width="580" height="420" rx="54" fill="url(#card)"/>
+    <!-- barra de ventana -->
+    <circle cx="282" cy="418" r="15" fill="#ff5f57"/><circle cx="330" cy="418" r="15" fill="#febc2e"/><circle cx="378" cy="418" r="15" fill="#28c840"/>
+    <rect x="222" y="462" width="580" height="2" fill="#ffffff" fill-opacity="0.07"/>
+    <!-- prompt -->
+    <path d="M300 545 L392 612 L300 679" fill="none" stroke="#b9a6ff" stroke-width="40" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="432" y="648" width="150" height="38" rx="19" fill="url(#cur)"/>
+    <!-- líneas del md -->
+    <rect x="620" y="540" width="122" height="20" rx="10" fill="#ffffff" fill-opacity="0.16"/>
+    <rect x="620" y="582" width="92" height="20" rx="10" fill="#ffffff" fill-opacity="0.12"/>
+  </g>
+</svg></body></html>

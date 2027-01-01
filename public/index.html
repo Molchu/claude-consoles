@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Consolas de Claude</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%237c5cff'/><path d='M9 11l6 5-6 5M17 22h7' stroke='white' stroke-width='2.6' fill='none' stroke-linecap='round' stroke-linejoin='round'/></svg>">
+<link rel="stylesheet" href="/vendor/xterm.css">
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+<div id="app">
+  <aside id="sidebar">
+    <div class="brand">
+      <div class="logo"><svg viewBox="0 0 32 32"><rect width="32" height="32" rx="7"/><path d="M9 11l6 5-6 5M17 22h7"/></svg></div>
+      <div class="brand-text"><strong>Consolas</strong><span>de Claude</span></div>
+      <button class="icon-btn" id="btn-rules" title="Reglas generales (todas las consolas)">
+        <svg viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6z"/><path d="M9 12l2 2 4-4"/></svg>
+      </button>
+      <button class="icon-btn" id="btn-settings" title="Ajustes">
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+      </button>
+    </div>
+    <div class="search">
+      <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+      <input id="search" placeholder="Buscar empresa o consola" autocomplete="off" spellcheck="false">
+      <kbd>⌘K</kbd>
+    </div>
+    <div class="filters" id="filters">
+      <button data-filter="all" class="on">Todas</button>
+      <button data-filter="active">Activas<span id="f-active"></span></button>
+      <button data-filter="waiting">Te esperan<span id="f-waiting"></span></button>
+    </div>
+    <nav id="tree"></nav>
+    <div class="side-foot">
+      <button class="btn ghost" id="btn-new-group">＋ Nuevo grupo</button>
+      <label class="toggle-archived" title="Mostrar consolas archivadas"><input type="checkbox" id="show-archived"> Archivadas</label>
+    </div>
+    <div id="side-resizer" title="Arrastra para cambiar el ancho"></div>
+  </aside>
+
+  <main id="main">
+    <section id="empty" class="empty">
+      <div class="empty-card">
+        <h1>Organiza tus sesiones de Claude</h1>
+        <p>Crea un <b>grupo</b> por empresa o proyecto y dentro, <b>consolas</b> con nombre. Cada consola es un Claude Code real con su propio
+          archivo <code>.md</code> de contexto, que Claude mantiene al día en cada turno. Cuando el contexto se llena, <b>Renovar</b> escribe el traspaso en el md y abre una sesión limpia que retoma desde ahí.</p>
+        <div class="empty-actions">
+          <button class="btn primary" id="btn-empty-group">Crear un grupo</button>
+          <button class="btn" id="btn-empty-console">Nueva consola</button>
+        </div>
+      </div>
+    </section>
+
+    <section id="console-view" hidden>
+      <header class="cv-head">
+        <div class="cv-id">
+          <span class="cv-av" id="cv-av"></span>
+          <div class="cv-names">
+            <h1 id="cv-group"></h1>
+            <div class="cv-sub"><span id="cv-name"></span><span class="status" id="cv-status"></span></div>
+          </div>
+        </div>
+        <button class="fact" id="cv-model"><small id="cv-model-kind"></small><b id="cv-model-name"></b></button>
+        <div class="fact ctx" id="cv-ctx">
+          <small>Contexto <span id="cv-ctx-label"></span></small>
+          <div class="ctx-line"><div class="ctx-bar"><i id="cv-ctx-fill"></i></div><b id="cv-ctx-pct"></b></div>
+        </div>
+        <div class="cv-actions">
+          <button class="btn primary" id="btn-start">Iniciar</button>
+          <button class="btn" id="btn-renew" title="Claude escribe el traspaso en el md y se abre una sesión nueva desde él"><svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14.3-4L3 10M3 4v6h6M4 13a8 8 0 0 0 14.3 4l2.700-3M21 20v-6h-6"/></svg><span>Renovar</span></button>
+          <button class="btn" id="btn-stop">Detener</button>
+          <span class="cv-sep"></span>
+          <button class="icon-btn" id="btn-folder" aria-label="Abrir carpeta"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2.500h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></button>
+          <button class="icon-btn" id="btn-md-toggle" title="Mostrar u ocultar el md de contexto" aria-label="Panel de contexto"><svg viewBox="0 0 24 24"><rect x="3" y="4.500" width="18" height="15" rx="2.500"/><path d="M14.500 4.500v15"/></svg></button>
+          <button class="icon-btn" id="btn-edit-console" title="Configurar consola" aria-label="Configurar consola"><svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg></button>
+        </div>
+      </header>
+      <div class="banner" id="cv-banner" hidden></div>
+      <div class="cv-body" id="cv-body">
+        <div class="term-wrap" id="term-wrap"></div>
+        <div class="resizer" id="resizer"></div>
+        <aside class="md-panel" id="md-panel">
+          <div class="md-head">
+            <div class="md-id">
+              <div class="md-title" id="md-path"></div>
+              <div class="md-fresh" id="md-fresh"></div>
+            </div>
+            <div class="seg">
+              <button class="on" data-mdtab="view">Vista</button>
+              <button data-mdtab="edit">Editar</button>
+            </div>
+          </div>
+          <article class="md-view markdown" id="md-view"></article>
+          <div class="md-edit" id="md-edit" hidden>
+            <textarea id="md-text" spellcheck="false"></textarea>
+            <div class="md-edit-foot">
+              <span class="dim" id="md-edit-note">Los cambios de Claude llegan solos; si editas a la vez, guarda antes de que él escriba.</span>
+              <button class="btn primary" id="btn-md-save">Guardar</button>
+            </div>
+          </div>
+        </aside>
+      </div>
+    </section>
+  </main>
+</div>
+
+<dialog id="dlg">
+  <form method="dialog" id="dlg-form">
+    <h3 id="dlg-title"></h3>
+    <div id="dlg-body"></div>
+    <p class="err" id="dlg-err"></p>
+    <footer>
+      <button type="button" class="btn danger ghost" id="dlg-danger" hidden></button>
+      <span class="grow"></span>
+      <button type="button" class="btn" value="cancel" id="dlg-cancel">Cancelar</button>
+      <button type="submit" class="btn primary" id="dlg-ok">Guardar</button>
+    </footer>
+  </form>
+</dialog>
+
+<div id="toast"></div>
+<div id="menu" hidden></div>
+
+<script src="/vendor/xterm.js"></script>
+<script src="/vendor/addon-fit.js"></script>
+<script src="/vendor/marked.js"></script>
+<script src="/app.js"></script>
+</body>
+</html>
