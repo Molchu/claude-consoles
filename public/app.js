@@ -141,7 +141,7 @@ function syncAttention() {
   localSet('attention', JSON.stringify([...attention]));
   const n = attention.size;
   toNative({ type: 'badge', count: n });
-  document.title = (n ? `(${n}) ` : '') + 'Consolas de Claude';
+  document.title = (n ? `(${n}) ` : '') + T('Consolas de Claude');
   renderTree();
 }
 addEventListener('focus', () => { if (S.activeId && attention.has(S.activeId)) syncAttention(); });

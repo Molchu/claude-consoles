@@ -1,103 +1,103 @@
-# Consolas de Claude
+# Claude Consoles
 
-[English](README.en.md)
+[Español](README.es.md)
 
-Organiza tus sesiones de [Claude Code](https://code.claude.com/docs) por **grupo** (empresa o proyecto) y **consola**, en una sola ventana. Cada consola guarda su contexto en un archivo `.md` que Claude mantiene al día, para que puedas abrir una sesión nueva sin volver a explicar todo.
+Organize your [Claude Code](https://code.claude.com/docs) sessions by **group** (company or project) and **console**, in one window. Each console keeps its context in a `.md` file that Claude maintains, so you can open a fresh session without explaining everything again.
 
-![Consolas de Claude con datos de ejemplo](docs/captura.png)
+![Claude Consoles with sample data](docs/screenshot.png)
 
-> Proyecto independiente de la comunidad. No está afiliado a Anthropic ni respaldado por ella.
+> Independent community project. Not affiliated with or endorsed by Anthropic.
 
-## Qué hace
+## Features
 
-- **Terminales reales:** cada consola es un `claude` completo que sigue corriendo aunque cierres la ventana.
-- **Contexto en un archivo:** Claude lee el `.md` al empezar y un hook le pide actualizarlo al terminar cada turno (se puede desactivar por consola).
-- **Renovar sesión:** cuando el contexto se llena, Claude escribe el traspaso en el `.md` y se abre una sesión limpia que retoma desde ahí. Puede ser automático.
-- **Uso de contexto y modelo** a la vista, con avisos al 70 % y al 85 % (ajustable).
-- **Avisos** cuando una consola termina, te pide permiso o te hace una pregunta.
-- **Nada se pierde al compactar:** antes de que Claude Code compacte la conversación, se le pide conservar lo que falte en el `.md`, y justo después, pasarlo al archivo.
-- **Reglas generales** que se aplican a todas las consolas.
+- **Real terminals:** each console is a full `claude` that keeps running when you close the window.
+- **Context in a file:** Claude reads the `.md` when it starts, and a hook asks it to update the file at the end of each turn. You can turn this off per console.
+- **Session renewal:** when the context fills up, Claude writes a handoff to the `.md` and a clean session picks up from there. This can be automatic.
+- **Context usage and model** always visible, with warnings at 70% and 85% (adjustable).
+- **Alerts** when a console finishes, needs permission or asks you a question.
+- **Compaction safety:** before Claude Code compacts a conversation, it is asked to keep whatever is missing from the `.md`, and to write it there right after.
+- **General rules** applied to every console.
 
-La interfaz está en español e inglés: toma el idioma de tu navegador y se cambia en Ajustes.
+The interface is available in English and Spanish. It follows your browser language, and you can change it in Settings.
 
-## Requisitos
+## Requirements
 
-- macOS. En Linux debería funcionar desde el navegador, pero no está probado. Windows no es compatible.
-- [Node.js](https://nodejs.org) 20 o superior.
-- [Claude Code](https://code.claude.com/docs) instalado y con la sesión iniciada (`claude` debe funcionar en tu terminal).
-- En macOS, las herramientas de Apple: `xcode-select --install`.
+- macOS. Linux should work from the browser but is untested. Windows is not supported.
+- [Node.js](https://nodejs.org) 20 or later.
+- [Claude Code](https://code.claude.com/docs), installed and signed in (`claude` must work in your terminal).
+- On macOS, Apple's command line tools: `xcode-select --install`.
 
-## Instalación
+## Install
 
 ```bash
-git clone https://github.com/Molchu/consolas-de-claude.git
-cd consolas-de-claude
+git clone https://github.com/Molchu/claude-consoles.git
+cd claude-consoles
 npm install
 npm start
 ```
 
-Abre http://127.0.0.1:4600, crea un grupo, crea una consola y pulsa **Iniciar**. La primera vez en cada carpeta, Claude pregunta si confías en ella: baja con la flecha a **Yes, I trust this folder** y pulsa Enter.
+Open http://127.0.0.1:4600, create a group and a console, and press **Start**. The first time in each folder, Claude asks whether you trust it: press the down arrow to choose **Yes, I trust this folder**, then Enter.
 
-### App para Mac (opcional)
+### Mac app (optional)
 
 ```bash
 npm run app
 ```
 
-Compila **Consolas de Claude** en `~/Applications` y deja un acceso en el Escritorio. Abre su propia ventana y arranca el servidor sola. Si mueves la carpeta del proyecto, vuelve a ejecutar el comando.
+Builds **Claude Consoles** in `~/Applications` and adds a shortcut to your Desktop. It opens its own window and starts the server for you. If you move the project folder, run the command again.
 
-Cerrar la ventana no detiene las consolas. Para apagar todo: Ajustes → **Apagar plataforma**.
+Closing the window does not stop your consoles. To stop everything, go to Settings → **Shut down**.
 
-### Actualizar
+### Update
 
 ```bash
 git pull && npm install
 ```
 
-Después apaga y vuelve a abrir la plataforma.
+Then shut down and open it again.
 
-## Permisos y seguridad
+## Permissions and security
 
-- **Por defecto Claude te pide permiso**, como siempre. En Ajustes puedes activar **Trabajar sin pedir permisos**, que usa `--dangerously-skip-permissions`: Claude ejecutará comandos y editará archivos sin preguntar. Actívalo solo si confías en el contenido de esas carpetas.
-- La única excepción es el `.md` de contexto de cada consola: Claude puede leerlo y actualizarlo sin preguntar.
-- El servidor solo escucha en `127.0.0.1` y rechaza peticiones de otros sitios web. No lo expongas a internet ni a tu red: quien entre puede ejecutar comandos en tu equipo.
-- No hay telemetría. Tus datos quedan en `data/` y en las carpetas de tus grupos.
-- No guardes contraseñas ni claves en los `.md` de contexto.
+- **Claude asks for permission by default**, as usual. The **Work without asking for permission** setting turns on `--dangerously-skip-permissions`: Claude will run commands and edit files without asking. Use it only if you trust what is in those folders.
+- One exception: Claude can read and update each console's own context file without asking.
+- The server listens on `127.0.0.1` only and rejects requests from other websites. Do not expose it to the internet or your network: anyone who reaches it can run commands on your machine.
+- No telemetry. Your data stays in `data/` and in your group folders.
+- Do not keep passwords or keys in the context files.
 
-¿Encontraste un fallo de seguridad? Repórtalo en privado desde la pestaña **Security** del repositorio.
+Found a security issue? Report it privately from the repository's **Security** tab.
 
-## Atajos
+## Shortcuts
 
-| Atajo | Acción |
+| Shortcut | Action |
 |---|---|
-| `⌘1` … `⌘9` | Ir a la consola N |
-| `⌘⇧]` / `⌘⇧[` | Consola siguiente / anterior |
-| `⌘J` | Siguiente consola que te espera |
-| `⌘K` | Buscar |
+| `⌘1` … `⌘9` | Go to console N |
+| `⌘⇧]` / `⌘⇧[` | Next / previous console |
+| `⌘J` | Next console waiting for you |
+| `⌘K` | Search |
 
-## Configuración
+## Configuration
 
-Casi todo está en Ajustes. También puedes usar variables de entorno:
+Almost everything is in Settings. These environment variables are also available:
 
-| Variable | Para qué sirve | Por defecto |
+| Variable | Purpose | Default |
 |---|---|---|
-| `PORT` | Puerto del servidor | `4600` |
-| `CLAUDE_BIN` | Ruta de `claude`, si no se encuentra sola | se detecta |
-| `CONSOLAS_DATA` | Carpeta de datos | `data/` |
+| `PORT` | Server port | `4600` |
+| `CLAUDE_BIN` | Path to `claude`, if it is not found automatically | detected |
+| `CONSOLAS_DATA` | Data folder | `data/` |
 
-Los grupos se crean en `~/Documents/empresas/<grupo>` (`~/Documents/projects` si empiezas en inglés); puedes cambiar esa raíz en Ajustes.
+Groups are created in `~/Documents/projects/<group>` (`~/Documents/empresas` if you start in Spanish). You can change the root folder in Settings.
 
-## Cómo está hecho
+## How it works
 
-| Archivo | Contenido |
+| File | Contents |
 |---|---|
-| `server.mjs` | Servidor HTTP y WebSocket; abre las terminales con `node-pty` |
-| `hook.mjs` | Hooks de Claude Code; solo actúan en sesiones abiertas desde aquí |
-| `public/` | Interfaz, sin frameworks ni compilación. Las traducciones están en `i18n.js` |
-| `mac/` | App nativa de macOS |
+| `server.mjs` | HTTP and WebSocket server; opens terminals with `node-pty` |
+| `hook.mjs` | Claude Code hooks; they only act on sessions opened from here |
+| `public/` | Interface, with no framework or build step. Translations are in `i18n.js` |
+| `mac/` | Native macOS app |
 
-Las ideas, errores y mejoras son bienvenidos en [Issues](https://github.com/Molchu/consolas-de-claude/issues).
+Ideas, bug reports and improvements are welcome in [Issues](https://github.com/Molchu/claude-consoles/issues). Code comments are in Spanish.
 
-## Licencia
+## License
 
 [MIT](LICENSE)

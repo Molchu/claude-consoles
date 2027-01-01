@@ -166,7 +166,7 @@ const EN = {
   "Renovar (rojo) desde %": "Renew (red) from %",
   "Hay {} consola(s) corriendo: se cerrarán y luego podrás reanudarlas. ¿Apagar?": "{} console(s) are running. They will close and you can resume them later. Shut down?",
   "Plataforma apagada.": "Everything is shut down.",
-  "Ábrela de nuevo desde la app «Consolas de Claude» o con npm start.": "Open it again from the “Consolas de Claude” app or with npm start.",
+  "Ábrela de nuevo desde la app «Consolas de Claude» o con npm start.": "Open it again from the “Claude Consoles” app or with npm start.",
   "Claude las sigue <b>siempre</b>, en todas las consolas de todos los grupos, por encima del md de contexto y del repo. Se aplican al iniciar, reanudar o renovar cada consola.": "Claude <b>always</b> follows these, in every console of every group, above the context file and the repo. They apply when a console starts, resumes or renews.",
   "Archivo: {}": "File: {}",
   "Idioma": "Language",
@@ -190,15 +190,16 @@ const EN = {
   "Vista": "View",
   "Editar": "Edit",
   "Los cambios de Claude llegan solos; si editas a la vez, guarda antes de que él escriba.": "Claude’s changes show up automatically. If you edit at the same time, save before it writes.",
-  "de Claude": "de Claude",
-  "Consolas": "Consolas",
+  "de Claude": "Consoles",
+  "Consolas": "Claude",
+  "Consolas de Claude": "Claude Consoles",
   "intro": "Create a <b>group</b> for each company or project, and named <b>consoles</b> inside it. Each console is a real Claude Code with its own <code>.md</code> context file, which Claude keeps up to date every turn. When the context fills up, <b>Renew</b> writes a handoff to that file and opens a clean session that picks up from there."
 };
 const LANG = (() => {
   let l = ''; try { l = localStorage.getItem('consolas.lang') || ''; } catch {}
   return l || (/^es/i.test(navigator.language || '') ? 'es' : 'en');
 })();
-const LOC = LANG === 'en' ? 'en-US' : 'es-CO';
+const LOC = LANG === 'en' ? 'en-US' : 'es';
 function T(s, ...v) {
   const k = Array.isArray(s) ? s.join('{}') : s; let i = 0;
   const out = LANG === 'en' ? (EN[k] ?? k) : k;

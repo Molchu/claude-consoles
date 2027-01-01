@@ -63,7 +63,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
     window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1500, height: 940),
                       styleMask: [.titled, .closable, .miniaturizable, .resizable],
                       backing: .buffered, defer: false)
-    window.title = "Consolas de Claude"
+    window.title = L("Consolas de Claude", "Claude Consoles")
     window.backgroundColor = NSColor(red: 0.07, green: 0.08, blue: 0.10, alpha: 1)
     window.contentView = web
     window.center()
@@ -81,7 +81,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
           DispatchQueue.main.async {
             let a = NSAlert()
             a.alertStyle = .critical
-            a.messageText = L("Consolas de Claude no pudo arrancar", "Consolas de Claude could not start")
+            a.messageText = L("Consolas de Claude no pudo arrancar", "Claude Consoles could not start")
             a.informativeText = L("Revisa el registro en", "Check the log at") + " \(appHome)/data/server.log"
             a.runModal()
             NSApp.terminate(nil)
@@ -108,7 +108,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
       NSApp.dockTile.badgeLabel = n > 0 ? String(n) : nil
     } else if type == "notify" {
       let c = UNMutableNotificationContent()
-      c.title = d["title"] as? String ?? "Consolas de Claude"
+      c.title = d["title"] as? String ?? L("Consolas de Claude", "Claude Consoles")
       c.body = d["body"] as? String ?? ""
       c.sound = .default
       let id = d["id"] as? String ?? ""
@@ -180,7 +180,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
       let i = NSMenuItem(title: t, action: sel, keyEquivalent: k); i.keyEquivalentModifierMask = mods; menu.addItem(i)
     }
     let app = NSMenu()
-    item(app, L("Ocultar Consolas de Claude", "Hide Consolas de Claude"), #selector(NSApplication.hide(_:)), "h")
+    item(app, L("Ocultar Consolas de Claude", "Hide Claude Consoles"), #selector(NSApplication.hide(_:)), "h")
     app.addItem(.separator())
     item(app, L("Salir (las consolas siguen corriendo)", "Quit (consoles keep running)"), #selector(NSApplication.terminate(_:)), "q")
     let edit = NSMenu(title: L("Edición", "Edit"))
@@ -199,7 +199,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
     let win = NSMenu(title: L("Ventana", "Window"))
     item(win, L("Minimizar", "Minimize"), #selector(NSWindow.performMiniaturize(_:)), "m")
     item(win, L("Cerrar", "Close"), #selector(NSWindow.performClose(_:)), "w")
-    for (t, m) in [("Consolas de Claude", app), (L("Edición", "Edit"), edit), (L("Ver", "View"), view), (L("Ventana", "Window"), win)] {
+    for (t, m) in [(L("Consolas de Claude", "Claude Consoles"), app), (L("Edición", "Edit"), edit), (L("Ver", "View"), view), (L("Ventana", "Window"), win)] {
       let top = NSMenuItem(title: t, action: nil, keyEquivalent: ""); top.submenu = m; main.addItem(top)
     }
     NSApp.mainMenu = main

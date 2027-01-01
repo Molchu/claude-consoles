@@ -125,7 +125,7 @@ function loadState() {
 }
 // Texto según el idioma elegido.
 const L = (es, en) => (state.settings.language === 'en' ? en : es);
-const LOC = () => L('es-CO', 'en-US');
+const LOC = () => L('es', 'en-US');
 let saveTimer = null;
 function saveState() {
   clearTimeout(saveTimer);
@@ -270,7 +270,7 @@ function protocolPrompt(c) {
   if (state.settings.language === 'en') {
     const rules = readRules().trim();
     return [
-      `You are in the console “${c.name}”${g ? ` of the group “${g.name}”` : ''}, managed by “Consolas de Claude”.`,
+      `You are in the console “${c.name}”${g ? ` of the group “${g.name}”` : ''}, managed by “Claude Consoles”.`,
       `Its living context file is: ${md}`,
       ...(g?.cwd ? [`Group folder: ${expand(g.cwd)}. Keep it organized in its subfolders: ${folders} (context files go in ${state.settings.contextFolder || 'context'}/). Do not leave loose files in the root when a subfolder fits.`] : []),
       'Rules for the context file:',
@@ -443,7 +443,7 @@ function appendBuffer(id, data) {
 const HANDOFF = (md) => L(`[Consolas] Vamos a renovar esta sesión porque el contexto está muy lleno. `
   + `Actualiza AHORA ${md} como traspaso completo: estado exacto, decisiones, pendientes, `
   + `comandos/rutas/IDs necesarios y el próximo paso concreto. No hagas nada más; cuando termines responde solo "Traspaso listo".`,
-  `[Consolas] We are renewing this session because the context is almost full. `
+  `[Claude Consoles] We are renewing this session because the context is almost full. `
   + `Update ${md} NOW as a complete handoff: exact state, decisions, to-dos, `
   + `the commands/paths/IDs needed and the concrete next step. Do nothing else; when you finish, reply only "Handoff ready".`);
 const RESUME_PROMPT = (c) => L(`Sesión renovada de la consola «${c.name}». Lee completo ${expand(c.mdPath)} `
@@ -897,7 +897,7 @@ function companySubdirs(dir) {
   try { return fs.readdirSync(expand(dir), { withFileTypes: true }).filter((d) => d.isDirectory() && !d.name.startsWith('.')).map((d) => d.name).sort(); }
   catch { return []; }
 }
-// El md de cada consola se llama como la consola («Nómina noviembre.md») y es solo suyo.
+// El md de cada consola se llama como la consola («Página web.md») y es solo suyo.
 const mdFileName = (name) => `${name.trim().replace(/[\/:*?"<>|]+/g, '-').replace(/^\.+/, '')}.md`;
 function uniqueMdPath(dir, name, selfId = null) {
   const base = mdFileName(name).replace(/\.md$/, '');
@@ -958,7 +958,7 @@ for (const c of state.consoles) {
   } catch {}
 }
 server.listen(PORT, HOST, () => {
-  console.log(`Consolas de Claude → http://${HOST}:${PORT}`);
+  console.log(`${L('Consolas de Claude', 'Claude Consoles')} → http://${HOST}:${PORT}`);
   console.log(`claude: ${CLAUDE_BIN}`);
 });
 function shutdown() {
